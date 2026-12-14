@@ -16,6 +16,18 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Remember: changing a default value in code does NOT change values already saved on scene objects - tell the user.
 - The Polygon demo scripts (`POLYGON_DogAnimationController`, dog switcher with arrow keys) should not be in the scene.
 
+## Git conventions
+- Commit messages follow **Conventional Commits**: `type(scope): short summary` - imperative, lowercase, no period, ~70 chars.
+  Optional body after a blank line explains what and why.
+- Types: `feat` (new mechanic/content), `fix` (bug fix), `level` (scenes, greyboxes, level layout), `art` (models,
+  materials, textures, animation, audio), `refactor` (code change without behavior change), `perf`, `docs`,
+  `chore` (packages, project settings, tooling).
+- Scope (optional) = the system touched: `dog`, `camera`, `hiding`, `escape`, `slope`, `school`, `neighborhood`, `editor`...
+  Examples: `feat(hiding): add hiding spots under cars`, `fix(camera): stop judder when panning`,
+  `level(school): add furniture and escape gaps`, `art(dog): change Labrador texture tiling`.
+- Branches: `feature/...`, `fix/...`, `chore/...`, `level/...` from `main`; merge into `main` through a pull request
+  (title = the main commit's summary).
+
 ## Unity Editor bridge (use it)
 - The Unity CLI (`C:\Users\jossc\AppData\Local\Unity\bin\unity.exe`) + `com.unity.pipeline` package let Claude drive the
   **open Editor** directly: read the Console, check compiles, enter/exit Play mode, inspect or change scene objects
@@ -92,6 +104,15 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   light and volume from the open scene. Materials in `Assets/Greybox/`.
 - Blue furniture = HidingSpot (hide under desks/tables, 20 spots). 8 EscapePassage cracks (0.35 x 0.9 m) between rooms;
   Art -> 203 is the only way into the sealed classroom. Furniture stays ~1.2 m clear of crack ends.
+
+### Neighborhood greybox (Editor/NeighborhoodGreyboxBuilder.cs)
+- Block-only neighborhood in `Assets/Scenes/Neighborhood_Greybox.unity` to test hiding/escaping outdoors. Menu
+  **Tools > Neighborhood Greybox > Build Scene** (build from a scene with the Dog; overwrites the scene). Self-contained.
+- 70 x 60 m walled map: main street (W-E) + side street (S-N), 7 m roads, 2 m sidewalks, 0.12 m curbs. Four blocks with
+  3 houses each, fenced backyards, and a 3 m alley along the back wall (open to the side street).
+- 25 HidingSpots: all 13 cars (look out toward the road), 8 porches, 4 doghouses (blue). 12 EscapePassage fence gaps
+  (0.35 x 0.7 m): between backyards, and middle backyard -> alley (other backyards have open gates).
+  Materials in `Assets/Greybox/Neighborhood/`.
 
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
