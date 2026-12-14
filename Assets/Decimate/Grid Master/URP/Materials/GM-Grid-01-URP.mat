@@ -97,7 +97,7 @@ Material:
     - _Emission_Color: {r: 0, g: 0, b: 0, a: 0}
     - _Side_Color: {r: 0.38039216, g: 0.38039216, b: 0.38039216, a: 0}
     - _Side_Offset: {r: 0, g: 0, b: 0, a: 0}
-    - _Top_Color: {r: 0.735849, g: 0.37334317, b: 0.11523668, a: 0}
+    - _Top_Color: {r: 0.25, g: 0.25, b: 0.25, a: 0}
     - _Top_Offset: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
