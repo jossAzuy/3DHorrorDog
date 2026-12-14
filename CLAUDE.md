@@ -68,6 +68,14 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   `%LOCALAPPDATA%\Unity\Editor\Editor.log` if the bridge is down - cheaper and more precise than screenshots.
 - Later: foot IK may be needed for steep slopes.
 
+### HidingSpot.cs + DogHiding.cs  (working prototype)
+- Hide under cars etc. (horror-game locker/bed style). Near a `HidingSpot`, **E** fades to black, moves the dog to
+  Hide Point (DogController + CharacterController off, model hidden), camera looks out from View Point with limited
+  mouse look. **E** again: fade, dog appears at Exit Point, normal camera snaps back.
+- No crouch animation: the fade covers getting in/out. Enemies can use `IsHidden`, `OnHide`, `OnUnhide`.
+- `HidingSpot_TestCar` in the scene is a cube placeholder; the user will replace it with a real car.
+- Full notes, setup steps and the to-do list for improving the feel: `Docs/HidingMechanic.md`.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
