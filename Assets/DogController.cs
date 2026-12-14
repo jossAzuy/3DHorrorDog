@@ -1,0 +1,892 @@
+using System.Collections;
+using UnityEngine;
+
+/// <summary>
+/// Dog controller (v1) for the Polygon Dog asset.
+/// - CharacterController movement: collides with walls, walks up steps and slopes.
+/// - Camera-relative input, the dog turns toward where you push (no strafing, like a real dog).
+/// - A/D mode: turn the camera and the dog's direction with it, camera-relative, or disabled.
+/// - Gravity, jump with coyote time, slides off slopes that are too steep.
+/// - Pushes Rigidbodies it walks into, can receive knockback from outside (AddImpulse).
+/// - Drives the Polygon Dog animator: Movement_f, Jump_tr, Sit_b, Sleep_b, ActionType_int, Death_b...
+///
+/// Replaces POLYGON_DogAnimationController (remove that one from the dog).
+/// </summary>
+[RequireComponent(typeof(CharacterController))]
+public class DogController : MonoBehaviour
+{
+    // ============================================================
+    // TYPES
+    // ============================================================
+    [System.Serializable]
+    public class DogAction
+    {
+        public string name = "Action";
+        public KeyCode key = KeyCode.None;
+
+        [Tooltip("ActionType_int value in the Polygon Dog animator (1-13).")]
+        public int actionType = 1;
+
+        [Tooltip("Seconds before the action is cleared.")]
+        public float duration = 1f;
+
+        [Tooltip("The dog can't move while doing this action.")]
+        public bool lockMovement = true;
+    }
+
+    public enum ADInputMode
+    {
+        TurnCamera,     // A/D turn the camera, and the dog's direction with it
+        CameraRelative, // A/D move the dog toward the camera's left/right
+        Disabled        // A/D do nothing: only the mouse steers
+    }
+
+    public enum RootMotionMode
+    {
+        CodeDriven,
+        AnimationDriven
+    }
+
+    // ============================================================
+    // REFERENCES
+    // ============================================================
+    [Header("REFERENCES")]
+    public CharacterController controller;
+
+    [Tooltip("Polygon Dog animator. Found automatically on this object or its children.")]
+    public Animator animator;
+
+    [Tooltip("Third person camera. If empty, Camera.main is used for directions.")]
+    public ThirdPersonCamera cameraRig;
+
+    // ============================================================
+    // MOVEMENT
+    // ============================================================
+    [Header("MOVEMENT")]
+    public float walkSpeed = 1.6f;
+    public float runSpeed = 4.5f;
+
+    [Tooltip("Meters/second gained per second.")]
+    public float acceleration = 10f;
+
+    [Tooltip("Meters/second lost per second.")]
+    public float deceleration = 12f;
+
+    [Tooltip("Degrees per second the dog turns toward the input direction.")]
+    public float turnSpeed = 540f;
+
+    [Tooltip("What A/D do.\n" +
+             "Turn Camera: turn the camera, and the dog's direction with it.\n" +
+             "Camera Relative: the dog heads toward the camera's left/right.\n" +
+             "Disabled: A/D do nothing, only the mouse steers.")]
+    public ADInputMode adInputMode = ADInputMode.TurnCamera;
+
+    [Tooltip("Turn Camera mode: degrees per second A/D turn the camera and the dog.")]
+    public float keyboardTurnSpeed = 90f;
+
+    [Tooltip("When the dog starts walking while the camera looks at it from the front or side, " +
+             "the camera swings behind the dog instead of the dog turning around.")]
+    public bool recenterCameraOnStart = true;
+
+    [Tooltip("How far (degrees) the camera has to be from behind the dog for it to recenter instead of the dog turning.\n" +
+             "0 = always recenter: the dog never turns its body to start walking.\n" +
+             "~30 = only side views and wider recenter. ~100 = only views from the front.")]
+    [Range(0f, 180f)]
+    public float recenterAngle = 0f;
+
+    [Tooltip("Share of the walk/run speed the dog keeps while it's still turning toward where it should go.\n" +
+             "Above 0 the dog walks in an arc while turning, so the walk animation keeps playing.\n" +
+             "0 = the dog stops and turns on the spot first (it can look frozen if the camera keeps moving).")]
+    [Range(0f, 1f)]
+    public float minSpeedWhileTurning = 0.5f;
+
+    [Tooltip("0 = no steering in the air, 1 = full control.")]
+    [Range(0f, 1f)]
+    public float airControl = 0.4f;
+
+    // ============================================================
+    // JUMP & GRAVITY
+    // ============================================================
+    [Header("JUMP & GRAVITY")]
+    public float jumpHeight = 0.8f;
+    public float gravity = -25f;
+
+    [Tooltip("Seconds after leaving a ledge during which jump still works.")]
+    public float coyoteTime = 0.12f;
+
+    public LayerMask groundMask = ~0;
+
+    [Tooltip("Extra distance below the capsule that still counts as ground.")]
+    public float groundCheckDistance = 0.15f;
+
+    [Tooltip("Speed at which the dog slides down slopes steeper than the controller's Slope Limit.")]
+    public float slideSpeed = 6f;
+
+    // ============================================================
+    // PHYSICS INTERACTION
+    // ============================================================
+    [Header("PHYSICS INTERACTION")]
+    public bool canPush = true;
+
+    [Tooltip("Objects at or below this mass move at the dog's speed. Heavier ones move slower.")]
+    public float pushStrength = 5f;
+
+    [Tooltip("Objects heavier than this can't be pushed at all.")]
+    public float maxPushMass = 40f;
+
+    [Tooltip("How fast knockback from AddImpulse fades out.")]
+    public float knockbackDamping = 6f;
+
+    // ============================================================
+    // INPUT
+    // ============================================================
+    [Header("INPUT")]
+    public KeyCode runKey = KeyCode.LeftShift;
+    public KeyCode jumpKey = KeyCode.Space;
+    public KeyCode sitKey = KeyCode.LeftControl;
+    public KeyCode sleepKey = KeyCode.Q;
+    public KeyCode respawnKey = KeyCode.R;
+
+    public DogAction[] actions =
+    {
+        new DogAction { name = "Dig", key = KeyCode.F, actionType = 4, duration = 1f, lockMovement = true },
+    };
+
+    // ============================================================
+    // ANIMATION
+    // ============================================================
+    [Header("ANIMATION")]
+    [Tooltip("Plays the Polygon turn animations when turning sharply from a standstill.")]
+    public bool useTurnInPlaceAnimations = false;
+
+    [Tooltip("Smoothing for Movement_f so the blend tree doesn't flicker.")]
+    public float movementAnimDamp = 0.1f;
+
+    [Tooltip("CodeDriven: the dog moves at Walk/Run Speed; the animation's own movement is ignored.\n" +
+             "AnimationDriven: the dog moves exactly as far as the animation steps, so the feet never slide.")]
+    public RootMotionMode rootMotionMode = RootMotionMode.CodeDriven;
+
+    [Tooltip("AnimationDriven only: scales the animation's movement (1 = exactly as authored).")]
+    public float rootMotionSpeedMultiplier = 1f;
+
+    [Tooltip("AnimationDriven only: evens out the animation's speed, which rises and falls within every step " +
+             "and makes the dog (and the camera following it) surge. Higher = follows the animation more closely, " +
+             "0 = raw animation speed.")]
+    public float rootMotionSmoothing = 8f;
+
+    // ============================================================
+    // DEBUG
+    // ============================================================
+    [Header("DEBUG")]
+    [Tooltip("Shows the dog's movement state in the top-left corner while playing.")]
+    public bool showDebugInfo = false;
+
+    // ============================================================
+    // PUBLIC STATE
+    // ============================================================
+    public bool IsGrounded => _isGrounded;
+    public bool IsDead => _isDead;
+    public bool IsSitting => _isSitting;
+    public bool IsSleeping => _isSleeping;
+    public bool IsRunning => _isRunning;
+    public float CurrentSpeed => _currentSpeed;
+
+    public event System.Action OnJump;
+    public event System.Action OnLand;
+
+    // ============================================================
+    // INTERNAL
+    // ============================================================
+    private static readonly int MovementHash = Animator.StringToHash("Movement_f");
+    private static readonly int TurnAngleHash = Animator.StringToHash("TurnAngle_int");
+    private static readonly int JumpHash = Animator.StringToHash("Jump_tr");
+    private static readonly int SitHash = Animator.StringToHash("Sit_b");
+    private static readonly int SleepHash = Animator.StringToHash("Sleep_b");
+    private static readonly int ActionHash = Animator.StringToHash("ActionType_int");
+    private static readonly int DeathHash = Animator.StringToHash("Death_b");
+    private static readonly int BlinkHash = Animator.StringToHash("Blink_tr");
+
+    private Vector3 _faceDirection; // where the dog should face this frame, even if it isn't moving
+    private bool _forwardWasHeld;   // W held last frame (recenter only starts on a fresh press)
+
+    private float _currentSpeed;
+    private float _verticalVelocity;
+    private Vector3 _knockback;
+
+    private float _rootMotionSpeed;     // horizontal speed the animation moved at last frame
+    private bool _wallAhead;
+    private float _noRootMotionTimer;
+    private bool _warnedNoRootMotion;
+    private readonly RaycastHit[] _wallHits = new RaycastHit[8];
+
+    private bool _isGrounded;
+    private bool _wasGrounded;
+    private bool _onSteepSlope;
+    private Vector3 _groundNormal = Vector3.up;
+    private float _lastGroundedTime = -999f;
+
+    private bool _isRunning;
+    private bool _isSitting;
+    private bool _isSleeping;
+    private bool _isDead;
+    private bool _movementLocked;
+    private Coroutine _actionRoutine;
+
+    private Vector3 _spawnPosition;
+    private Quaternion _spawnRotation;
+
+    private readonly RaycastHit[] _groundHits = new RaycastHit[8];
+
+    // ============================================================
+    // SETUP
+    // ============================================================
+
+    // Called when the component is first added: sensible capsule for a medium dog.
+    private void Reset()
+    {
+        controller = GetComponent<CharacterController>();
+        controller.height = 0.8f;
+        controller.radius = 0.3f;
+        controller.center = new Vector3(0f, 0.42f, 0f);
+        controller.stepOffset = 0.25f;
+        controller.slopeLimit = 45f;
+        controller.skinWidth = 0.03f;
+    }
+
+    private void Awake()
+    {
+        if (controller == null)
+            controller = GetComponent<CharacterController>();
+
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
+
+        // Apply Root Motion is left exactly as you set it on the Animator (it should be ON).
+        // With it on, Unity takes the movement out of the walk/run clips (no snapping back each loop)
+        // and hands it to OnAnimatorMove below instead of moving the dog by itself, so all movement
+        // still goes through the CharacterController and collisions keep working.
+        if (animator != null && animator.gameObject != gameObject)
+        {
+            // OnAnimatorMove only runs on the Animator's own GameObject, so forward it from there.
+            DogRootMotionRelay relay = animator.GetComponent<DogRootMotionRelay>();
+            if (relay == null)
+                relay = animator.gameObject.AddComponent<DogRootMotionRelay>();
+            relay.owner = this;
+        }
+
+        if (animator != null && !animator.applyRootMotion)
+            Debug.LogWarning("[DogController] 'Apply Root Motion' is off on the Animator. Turn it on, or the walk cycle will snap back every loop.", animator);
+
+        // With 'Animate Physics' the model animates in FixedUpdate while the dog moves in Update,
+        // so the model jitters against the camera while walking.
+        if (animator != null && animator.updateMode == AnimatorUpdateMode.Fixed)
+            Debug.LogWarning("[DogController] The Animator's Update Mode is 'Animate Physics'. Set it to 'Normal', or the dog will jitter while walking.", animator);
+
+        _spawnPosition = transform.position;
+        _spawnRotation = transform.rotation;
+    }
+
+    // ============================================================
+    // UPDATE
+    // ============================================================
+    private void Update()
+    {
+        float dt = Time.deltaTime;
+
+        if (Input.GetKeyDown(respawnKey))
+            Respawn();
+
+        UpdateGrounding();
+
+        Vector3 wishDir = _isDead ? Vector3.zero : ReadMoveDirection();
+
+        if (!_isDead)
+        {
+            HandleSitAndSleep(wishDir);
+            HandleActions();
+        }
+
+        bool canMove = !_isDead && !_isSitting && !_isSleeping && !_movementLocked;
+        if (!canMove)
+        {
+            wishDir = Vector3.zero;
+            _faceDirection = Vector3.zero;
+        }
+
+        HandleRotation(wishDir, dt);
+        HandleSpeed(wishDir, dt);
+        HandleJumpAndGravity(canMove, dt);
+        Move(dt);
+        _wallAhead = CheckWallAhead();
+        UpdateAnimator(wishDir, dt);
+    }
+
+    // ============================================================
+    // INPUT
+    // ============================================================
+    private Vector3 ReadMoveDirection()
+    {
+        float h = Input.GetAxisRaw("Horizontal");
+        float v = Input.GetAxisRaw("Vertical");
+
+        Vector3 forward, right;
+
+        if (cameraRig != null)
+        {
+            forward = cameraRig.PlanarForward;
+            right = cameraRig.PlanarRight;
+        }
+        else if (Camera.main != null)
+        {
+            Transform cam = Camera.main.transform;
+            forward = Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized;
+            right = Vector3.ProjectOnPlane(cam.right, Vector3.up).normalized;
+        }
+        else
+        {
+            forward = Vector3.forward;
+            right = Vector3.right;
+        }
+
+        _isRunning = Input.GetKey(runKey);
+
+        // Starting to walk while the camera faces the dog's front/side: swing the camera
+        // behind the dog and keep walking the way the dog already faces.
+        if (recenterCameraOnStart && cameraRig != null)
+        {
+            Vector3 dogForward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            // On every fresh press of W, even if the dog is still slowing down from the last walk.
+            // (Not while W stays held: then the mouse is steering, and the dog follows it.)
+            bool forwardHeld = v > 0.1f;
+            bool startingToWalk = forwardHeld && !_forwardWasHeld;
+            _forwardWasHeld = forwardHeld;
+
+            // (Half a degree minimum, so an already-aligned camera doesn't start a pointless swing.)
+            if (startingToWalk && !cameraRig.IsRecentering &&
+                Vector3.Angle(dogForward, forward) > Mathf.Max(recenterAngle, 0.5f))
+                cameraRig.RecenterBehindTarget();
+
+            if (cameraRig.IsRecentering)
+            {
+                forward = dogForward;
+                right = Vector3.Cross(Vector3.up, dogForward);
+                h = 0f; // A/D wait until the swing is done (about half a second)
+            }
+        }
+
+        _faceDirection = Vector3.zero;
+
+        // Disabled: ignore A/D completely, only W/S and the mouse steer.
+        if (adInputMode == ADInputMode.Disabled)
+            return Vector3.ClampMagnitude(forward * v, 1f);
+
+        // Turn Camera: A/D turn the camera; the dog heads wherever the camera now points.
+        // (Needs the Camera Rig; without it, falls back to Camera Relative.)
+        if (adInputMode == ADInputMode.TurnCamera && cameraRig != null)
+        {
+            if (Mathf.Abs(h) > 0.1f)
+                cameraRig.AddYaw(h * keyboardTurnSpeed * Time.deltaTime);
+
+            // Use the rotated direction right away (the camera applies it in LateUpdate).
+            forward = Quaternion.Euler(0f, h * keyboardTurnSpeed * Time.deltaTime, 0f) * forward;
+
+            // A/D only turn now, so the dog faces the new direction even while standing still.
+            _faceDirection = Mathf.Abs(h) > 0.1f ? forward : Vector3.zero;
+
+            return Vector3.ClampMagnitude(forward * v, 1f);
+        }
+
+        // Camera Relative: A/D head toward the camera's left/right.
+        return Vector3.ClampMagnitude(forward * v + right * h, 1f);
+    }
+
+    // ============================================================
+    // GROUND CHECK
+    // ============================================================
+    private void UpdateGrounding()
+    {
+        _wasGrounded = _isGrounded;
+
+        float radius = controller.radius * 0.9f;
+        Vector3 origin = transform.TransformPoint(controller.center);
+        float castDistance = controller.height * 0.5f - radius + controller.skinWidth + groundCheckDistance;
+
+        int count = Physics.SphereCastNonAlloc(
+            origin, radius, Vector3.down, _groundHits, castDistance,
+            groundMask, QueryTriggerInteraction.Ignore);
+
+        bool hitGround = false;
+        float closest = float.MaxValue;
+        _groundNormal = Vector3.up;
+
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = _groundHits[i];
+
+            if (hit.collider == controller || hit.transform.IsChildOf(transform))
+                continue;
+
+            if (hit.distance < closest)
+            {
+                closest = hit.distance;
+                _groundNormal = hit.normal;
+                hitGround = true;
+            }
+        }
+
+        _onSteepSlope = hitGround && Vector3.Angle(_groundNormal, Vector3.up) > controller.slopeLimit;
+        _isGrounded = (hitGround || controller.isGrounded) && !_onSteepSlope;
+
+        if (_isGrounded)
+            _lastGroundedTime = Time.time;
+
+        if (_isGrounded && !_wasGrounded)
+            OnLand?.Invoke();
+    }
+
+    // ============================================================
+    // MOVEMENT
+    // ============================================================
+    private void HandleRotation(Vector3 wishDir, float dt)
+    {
+        // Face the movement direction, or, when only A/D are held, the camera's new direction.
+        Vector3 face = wishDir.sqrMagnitude > 0.0001f ? wishDir : _faceDirection;
+        if (face.sqrMagnitude < 0.0001f)
+            return;
+
+        float control = _isGrounded ? 1f : airControl;
+        Quaternion targetRotation = Quaternion.LookRotation(face, Vector3.up);
+
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation, targetRotation, turnSpeed * control * dt);
+    }
+
+    private void HandleSpeed(Vector3 wishDir, float dt)
+    {
+        float targetSpeed = wishDir.magnitude * (_isRunning ? runSpeed : walkSpeed);
+
+        // Slow down while the dog is still facing away from where it should go, so it turns in a
+        // tight arc. Never below Min Speed While Turning: stopping completely makes the dog look
+        // frozen (idle animation while its body rotates), especially if the camera keeps moving.
+        if (wishDir.sqrMagnitude > 0.0001f)
+        {
+            float facing = Vector3.Dot(transform.forward, wishDir.normalized);
+            float facingFactor = Mathf.Clamp01((facing + 0.2f) / 1.2f);
+            targetSpeed *= Mathf.Lerp(minSpeedWhileTurning, 1f, facingFactor);
+        }
+
+        float control = _isGrounded ? 1f : airControl;
+        float rate = (targetSpeed > _currentSpeed ? acceleration : deceleration) * control;
+
+        _currentSpeed = Mathf.MoveTowards(_currentSpeed, targetSpeed, rate * dt);
+    }
+
+    private void HandleJumpAndGravity(bool canMove, float dt)
+    {
+        bool canJump = canMove && Time.time - _lastGroundedTime <= coyoteTime && _verticalVelocity <= 0f;
+
+        if (canJump && Input.GetKeyDown(jumpKey))
+        {
+            _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            _lastGroundedTime = -999f; // consume coyote time
+
+            if (animator != null)
+                animator.SetTrigger(JumpHash);
+
+            OnJump?.Invoke();
+            return;
+        }
+
+        if (_isGrounded && _verticalVelocity < 0f)
+            _verticalVelocity = -2f; // keeps the controller glued to slopes and stairs
+        else
+            _verticalVelocity += gravity * dt;
+    }
+
+    private void Move(float dt)
+    {
+        // Horizontal speed: from code, or from the animation's root motion.
+        float horizontalSpeed = _currentSpeed;
+
+        if (rootMotionMode == RootMotionMode.AnimationDriven && _isGrounded && _currentSpeed > 0f)
+        {
+            // Safety net: if the walk is playing but the clips report no root motion
+            // (e.g. the model's Root Node isn't set), fall back to the code speed.
+            bool walkPlaying = _currentSpeed > 0.3f && !_wallAhead;
+            _noRootMotionTimer = walkPlaying && _rootMotionSpeed < 0.01f ? _noRootMotionTimer + dt : 0f;
+
+            if (_noRootMotionTimer > 0.5f)
+            {
+                if (!_warnedNoRootMotion)
+                {
+                    _warnedNoRootMotion = true;
+                    Debug.LogWarning("[DogController] Animation Driven mode: the walk/run clips report no root motion, " +
+                                     "so the dog is using Walk/Run Speed instead. Check 'Root node' in the model's Rig import settings.", this);
+                }
+            }
+            else
+            {
+                horizontalSpeed = _rootMotionSpeed * rootMotionSpeedMultiplier;
+            }
+        }
+
+        Vector3 velocity = transform.forward * horizontalSpeed;
+        velocity.y = _verticalVelocity;
+
+        // Slide down slopes that are too steep to stand on.
+        if (_onSteepSlope)
+        {
+            Vector3 slideDir = Vector3.ProjectOnPlane(Vector3.down, _groundNormal).normalized;
+            velocity += slideDir * slideSpeed;
+        }
+
+        // Knockback from AddImpulse, fading out over time.
+        velocity += _knockback;
+        _knockback = Vector3.Lerp(_knockback, Vector3.zero, 1f - Mathf.Exp(-knockbackDamping * dt));
+
+        CollisionFlags flags = controller.Move(velocity * dt);
+
+        // Bumped head on a ceiling: stop going up.
+        if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f)
+            _verticalVelocity = 0f;
+    }
+
+    // ============================================================
+    // ROOT MOTION
+    // ============================================================
+
+    // Unity calls this instead of moving the dog itself when Apply Root Motion is on.
+    // (Only on the Animator's GameObject; DogRootMotionRelay forwards it if that's a child.)
+    private void OnAnimatorMove()
+    {
+        HandleAnimatorMove();
+    }
+
+    /// <summary>Reads how far the animation stepped this frame, without letting it move the dog.</summary>
+    public void HandleAnimatorMove()
+    {
+        if (animator == null)
+            return;
+
+        float dt = Time.deltaTime;
+        if (dt <= 0f)
+            return;
+
+        Vector3 delta = animator.deltaPosition;
+        delta.y = 0f;
+        float rawSpeed = delta.magnitude / dt;
+        _rootMotionSpeed = rootMotionSmoothing > 0f
+            ? Mathf.Lerp(_rootMotionSpeed, rawSpeed, 1f - Mathf.Exp(-rootMotionSmoothing * dt))
+            : rawSpeed;
+    }
+
+    // ============================================================
+    // WALL CHECK
+    // ============================================================
+
+    /// <summary>
+    /// True if there's a wall right in front of the dog (head-on, not a ramp, not a pushable object).
+    /// Used to switch the walk animation to idle when walking into a wall.
+    /// </summary>
+    private bool CheckWallAhead()
+    {
+        if (_currentSpeed < 0.05f)
+            return false;
+
+        float radius = controller.radius * 0.9f;
+        Vector3 origin = transform.TransformPoint(controller.center);
+        Vector3 direction = transform.forward;
+        float distance = controller.radius - radius + controller.skinWidth + 0.08f;
+        float feetY = origin.y - controller.height * 0.5f;
+
+        int count = Physics.SphereCastNonAlloc(origin, radius, direction, _wallHits, distance,
+                                               groundMask, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = _wallHits[i];
+
+            if (hit.collider == controller || hit.transform.IsChildOf(transform))
+                continue;
+
+            if (hit.distance <= 0f)
+                continue; // overlapping at the start: no useful normal
+
+            if (Vector3.Angle(hit.normal, Vector3.up) <= controller.slopeLimit)
+                continue; // ramps and stairs aren't walls
+
+            if (hit.point.y - feetY <= controller.stepOffset + 0.02f)
+                continue; // low edges (curbs, steps, ramp sides) the dog can step over aren't walls
+
+            Rigidbody body = hit.rigidbody;
+            if (canPush && body != null && !body.isKinematic && body.mass <= maxPushMass)
+                continue; // pushable objects aren't walls
+
+            Vector3 flatNormal = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+            if (Vector3.Dot(flatNormal, direction) < -0.7f)
+                return true; // head-on; at a glancing angle the dog slides along and keeps walking
+        }
+
+        return false;
+    }
+
+    // ============================================================
+    // PHYSICS: PUSHING RIGIDBODIES
+    // ============================================================
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        if (!canPush || _currentSpeed < 0.05f)
+            return;
+
+        Rigidbody body = hit.collider.attachedRigidbody;
+        if (body == null || body.isKinematic)
+            return;
+
+        // Standing on top of it, not pushing it.
+        if (hit.moveDirection.y < -0.3f)
+            return;
+
+        if (body.mass > maxPushMass)
+            return;
+
+        Vector3 pushDir = new Vector3(hit.moveDirection.x, 0f, hit.moveDirection.z).normalized;
+        float massFactor = Mathf.Clamp01(pushStrength / Mathf.Max(body.mass, 0.01f));
+        Vector3 push = pushDir * (_currentSpeed * massFactor);
+
+        Vector3 current = body.linearVelocity;
+        body.linearVelocity = new Vector3(push.x, current.y, push.z);
+    }
+
+    // ============================================================
+    // SIT / SLEEP / ACTIONS
+    // ============================================================
+    private void HandleSitAndSleep(Vector3 wishDir)
+    {
+        if (Input.GetKeyDown(sitKey))
+        {
+            SetSitting(!_isSitting);
+            SetSleeping(false);
+        }
+
+        if (Input.GetKeyDown(sleepKey))
+        {
+            SetSleeping(!_isSleeping);
+            SetSitting(false);
+        }
+
+        // Pressing a direction makes the dog get up.
+        if ((_isSitting || _isSleeping) && wishDir.sqrMagnitude > 0.04f)
+        {
+            SetSitting(false);
+            SetSleeping(false);
+        }
+    }
+
+    private void SetSitting(bool value)
+    {
+        _isSitting = value;
+        if (animator != null)
+            animator.SetBool(SitHash, value);
+    }
+
+    private void SetSleeping(bool value)
+    {
+        _isSleeping = value;
+        if (animator != null)
+            animator.SetBool(SleepHash, value);
+    }
+
+    private void HandleActions()
+    {
+        if (_actionRoutine != null || !_isGrounded)
+            return;
+
+        foreach (DogAction a in actions)
+        {
+            if (a.key != KeyCode.None && Input.GetKeyDown(a.key))
+            {
+                PlayAction(a);
+                break;
+            }
+        }
+    }
+
+    /// <summary>Plays a Polygon Dog action (dig, bark, shake...). Can be called from other scripts.</summary>
+    public void PlayAction(DogAction action)
+    {
+        if (_isDead || _actionRoutine != null)
+            return;
+
+        _actionRoutine = StartCoroutine(ActionRoutine(action));
+    }
+
+    private IEnumerator ActionRoutine(DogAction action)
+    {
+        SetSitting(false);
+        SetSleeping(false);
+
+        _movementLocked = action.lockMovement;
+        if (_movementLocked)
+            _currentSpeed = 0f;
+
+        if (animator != null)
+            animator.SetInteger(ActionHash, action.actionType);
+
+        yield return new WaitForSeconds(action.duration);
+
+        if (animator != null)
+            animator.SetInteger(ActionHash, 0);
+
+        _movementLocked = false;
+        _actionRoutine = null;
+    }
+
+    // ============================================================
+    // ANIMATION
+    // ============================================================
+    private void UpdateAnimator(Vector3 wishDir, float dt)
+    {
+        if (animator == null)
+            return;
+
+        // Animation follows the speed the dog WANTS to move at. (Using the speed it actually moved
+        // would deadlock AnimationDriven mode: no walk animation -> no movement -> no walk animation.)
+        // Walking head-on into a wall goes back to idle instead.
+        float speed = _currentSpeed;
+        if (_wallAhead)
+            speed = 0f;
+
+        // Polygon blend tree: 0 = idle, 0.5 = walk, 1 = run.
+        float movement = speed <= walkSpeed
+            ? 0.5f * speed / Mathf.Max(walkSpeed, 0.01f)
+            : 0.5f + 0.5f * (speed - walkSpeed) / Mathf.Max(runSpeed - walkSpeed, 0.01f);
+
+        animator.SetFloat(MovementHash, Mathf.Clamp01(movement), movementAnimDamp, dt);
+
+        int turnAngle = 0;
+        if (useTurnInPlaceAnimations && _isGrounded && _currentSpeed < 0.3f && wishDir.sqrMagnitude > 0.04f)
+        {
+            float angle = Vector3.SignedAngle(transform.forward, wishDir, Vector3.up);
+            if (Mathf.Abs(angle) > 135f) turnAngle = 180;
+            else if (angle > 45f) turnAngle = 90;
+            else if (angle < -45f) turnAngle = -90;
+        }
+        animator.SetInteger(TurnAngleHash, turnAngle);
+
+        if (!_isDead && !_isSleeping)
+            animator.SetTrigger(BlinkHash);
+    }
+
+    // ============================================================
+    // PUBLIC API
+    // ============================================================
+
+    /// <summary>Pushes the dog (enemy hit, explosion, car...). Horizontal part fades out, vertical part becomes a hop.</summary>
+    public void AddImpulse(Vector3 impulse)
+    {
+        _knockback += new Vector3(impulse.x, 0f, impulse.z);
+
+        if (impulse.y > 0f)
+            _verticalVelocity = Mathf.Max(_verticalVelocity, 0f) + impulse.y;
+    }
+
+    public void Die()
+    {
+        if (_isDead)
+            return;
+
+        _isDead = true;
+        _currentSpeed = 0f;
+
+        if (animator != null)
+            animator.SetBool(DeathHash, true);
+    }
+
+    /// <summary>Teleports the dog safely (CharacterController must be disabled to teleport).</summary>
+    public void Teleport(Vector3 position, Quaternion rotation)
+    {
+        controller.enabled = false;
+        transform.SetPositionAndRotation(position, rotation);
+        controller.enabled = true;
+
+        _currentSpeed = 0f;
+        _verticalVelocity = 0f;
+        _knockback = Vector3.zero;
+        _rootMotionSpeed = 0f;
+
+        if (cameraRig != null)
+            cameraRig.SnapBehindTarget();
+    }
+
+    public void SetSpawnPoint(Vector3 position, Quaternion rotation)
+    {
+        _spawnPosition = position;
+        _spawnRotation = rotation;
+    }
+
+    public void Respawn()
+    {
+        if (_actionRoutine != null)
+        {
+            StopCoroutine(_actionRoutine);
+            _actionRoutine = null;
+        }
+
+        _isDead = false;
+        _isSitting = false;
+        _isSleeping = false;
+        _movementLocked = false;
+
+        if (animator != null)
+        {
+            animator.Rebind();
+            animator.Update(0f);
+        }
+
+        Teleport(_spawnPosition, _spawnRotation);
+    }
+
+    // ============================================================
+    // DEBUG OVERLAY
+    // ============================================================
+    private void OnGUI()
+    {
+        if (!showDebugInfo)
+            return;
+
+        float movementParam = animator != null ? animator.GetFloat(MovementHash) : -1f;
+        string state = animator != null
+            ? (animator.GetCurrentAnimatorClipInfoCount(0) > 0 ? animator.GetCurrentAnimatorClipInfo(0)[0].clip.name : "(no clip)")
+            : "(no animator)";
+
+        string text =
+            $"Speed (wanted): {_currentSpeed:0.00}\n" +
+            $"Root motion speed: {_rootMotionSpeed:0.00}   mode: {rootMotionMode}\n" +
+            $"Movement_f: {movementParam:0.00}\n" +
+            $"Clip: {state}\n" +
+            $"Grounded: {_isGrounded}   Wall ahead: {_wallAhead}\n" +
+            $"Sitting: {_isSitting}   Sleeping: {_isSleeping}   Locked: {_movementLocked}   Dead: {_isDead}\n" +
+            $"Camera recentering: {(cameraRig != null && cameraRig.IsRecentering)}\n" +
+            $"Animator: {(animator == null ? "missing" : animator.isActiveAndEnabled ? "active" : "DISABLED")}";
+
+        GUI.Box(new Rect(10, 10, 430, 150), GUIContent.none);
+        GUI.Label(new Rect(18, 14, 420, 145), text);
+    }
+
+    // ============================================================
+    // GIZMOS
+    // ============================================================
+    private void OnDrawGizmosSelected()
+    {
+        CharacterController cc = controller != null ? controller : GetComponent<CharacterController>();
+        if (cc == null)
+            return;
+
+        float radius = cc.radius * 0.9f;
+        Vector3 origin = transform.TransformPoint(cc.center);
+        float castDistance = cc.height * 0.5f - radius + cc.skinWidth + groundCheckDistance;
+
+        Gizmos.color = Application.isPlaying && _isGrounded ? Color.green : Color.red;
+        Gizmos.DrawWireSphere(origin + Vector3.down * castDistance, radius);
+    }
+}
