@@ -100,6 +100,9 @@ public class DogController : MonoBehaviour
     [Range(0f, 1f)]
     public float minSpeedWhileTurning = 0.5f;
 
+    [Tooltip("S / Down makes the dog turn around and walk toward the camera. Off = S does nothing.")]
+    public bool enableBackwardInput = false;
+
     [Tooltip("0 = no steering in the air, 1 = full control.")]
     [Range(0f, 1f)]
     public float airControl = 0.4f;
@@ -328,6 +331,10 @@ public class DogController : MonoBehaviour
     {
         float h = Input.GetAxisRaw("Horizontal");
         float v = Input.GetAxisRaw("Vertical");
+
+        // S / Down disabled: only forward input counts.
+        if (!enableBackwardInput)
+            v = Mathf.Max(v, 0f);
 
         Vector3 forward, right;
 
