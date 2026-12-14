@@ -16,9 +16,19 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Remember: changing a default value in code does NOT change values already saved on scene objects - tell the user.
 - The Polygon demo scripts (`POLYGON_DogAnimationController`, dog switcher with arrow keys) should not be in the scene.
 
+## Unity Editor bridge (use it)
+- The Unity CLI (`C:\Users\jossc\AppData\Local\Unity\bin\unity.exe`) + `com.unity.pipeline` package let Claude drive the
+  **open Editor** directly: read the Console, check compiles, enter/exit Play mode, inspect or change scene objects
+  (`unity command script eval '...'`). Prefer this over hand-editing scene/prefab YAML and over asking the user to report.
+- Always pass `--project-path "C:/Users/jossc/Documents/GitHub/3DDogHorror"` and `--caller plugin --skill unity-cli`.
+- Start with `unity status` (state must be `ready`) and `unity command console status` (save the cursor; never `console clear`).
+- If it reports `STATUS_PIPELINE_LOAD_PENDING` / not ready: ask the user to click into the Unity window, then
+  `unity status --until-ready`. Compile errors put the Editor in Safe Mode, where the bridge can't connect.
+- Input (WASD, mouse) still needs the user; the bridge can't play the game for them.
+
 ## Scene setup
 `Dog` (root, **scale 0.7**: CharacterController, DogController, DogSlopeAlignment, Animator with **Apply Root Motion ON**)
-- CharacterController: Height 0.8, Radius 0.3 (values are local, scaled by 0.7). Capsule bottom = Center Y - Height/2;
+- CharacterController: Height 0.8, Radius 0.3, Center Y 0.44 (values are local, scaled by 0.7). Capsule bottom = Center Y - Height/2;
   a LOWER Center Y puts the capsule further below the pivot, so the dog stands HIGHER. Measured: Center Y 0.5/Height 0 ->
   sank 0.11 m; 0.36 -> floats 0.06 m; 0.28 -> floats 0.11 m. Feet on the ground: Center Y ~0.44
   (= Height/2 + SkinWidth/scale). Snap To Ground hides small floats but uses up Max Snap Down.
@@ -54,8 +64,8 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Diagnostics: `showDebugInfo` overlay (top-right), `forceTestPitch` (forces a fixed 20 deg nose-up and disables roll/lowering -
   diagnostic only, keep off), `logToConsole` + `logInterval` (`[SlopeLog]` lines + a setup report listing Animators and scripts
   on the Dog; also reports "bone moved after LateUpdate" to detect anything overriding the tilt). Keep logging off normally.
-- Debugging workflow: Claude reads `[SlopeLog]` lines from `%LOCALAPPDATA%\Unity\Editor\Editor.log` after a play test -
-  cheaper and more precise than screenshots.
+- Debugging workflow: Claude reads `[SlopeLog]` lines through the Editor bridge (`console get`), or from
+  `%LOCALAPPDATA%\Unity\Editor\Editor.log` if the bridge is down - cheaper and more precise than screenshots.
 - Later: foot IK may be needed for steep slopes.
 
 ### On hold
