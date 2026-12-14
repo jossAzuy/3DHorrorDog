@@ -85,6 +85,14 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Passage: End A / End B, optional waypoints, one-way option, crawl speed. Events for enemies: `IsEscaping`,
   `OnEscapeStart`, `OnEscapeEnd`. `EscapePassage_TestGap` in the scene is a cube placeholder (crack 0.35 x 0.9 m).
 
+### School greybox (Editor/SchoolGreyboxBuilder.cs + SchoolGreyboxFurniture.cs)
+- Block-only greybox of the demo level's upper floor (school) in `Assets/Scenes/School_Greybox.unity`, to test scale and feel.
+  Menu **Tools > School Greybox > Build Scene** regenerates it (overwrites the scene: change layouts in the scripts, not by hand).
+- Scale: classrooms 8 x 8 m, corridor 4 m, floor 88 x 20 m, walls 3.2 m, doors 1.2 x 2.2 m. Copies Dog, Main Camera,
+  light and volume from the open scene. Materials in `Assets/Greybox/`.
+- Blue furniture = HidingSpot (hide under desks/tables, 20 spots). 8 EscapePassage cracks (0.35 x 0.9 m) between rooms;
+  Art -> 203 is the only way into the sealed classroom. Furniture stays ~1.2 m clear of crack ends.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
