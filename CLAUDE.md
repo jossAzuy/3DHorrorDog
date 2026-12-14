@@ -1,0 +1,64 @@
+# 3DHorrorDog - project notes for Claude
+
+Third-person horror game (PSX look) in **Unity 6**: you play a dog searching for its owner,
+starting in a neighborhood and going down into an abandoned metro. Planned demo mechanics:
+smell (tracking), hearing (detect threats), bark (distract / gives you away); later digging and camouflage.
+
+Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement_f` 0/0.5/1 = idle/walk/run,
+`TurnAngle_int`, `Jump_tr`, `Sit_b`, `Sleep_b`, `ActionType_int` (4 = dig, 8 = pee, 9 = poop, 10 = shake),
+`AttackReady_b`, `AttackType_int`, `Death_b`, `Blink_tr`).
+
+## Conventions (keep these)
+- **No namespaces** in gameplay scripts, no `AddComponentMenu` paths.
+- Scripts use **CRLF** line endings.
+- Input: legacy `Input` in DogController (Active Input Handling = Both); the camera reads the new Input System when available.
+- Each feature gets an Inspector toggle/setting with a tooltip; defaults should work without editing the scene.
+- Remember: changing a default value in code does NOT change values already saved on scene objects - tell the user.
+- The Polygon demo scripts (`POLYGON_DogAnimationController`, dog switcher with arrow keys) should not be in the scene.
+
+## Scene setup
+`Dog` (root, **scale 0.7**: CharacterController, DogController, DogSlopeAlignment, Animator with **Apply Root Motion ON**)
+- CharacterController: Height 0.8, Radius 0.3 (values are local, scaled by 0.7). Capsule bottom = Center Y - Height/2;
+  a LOWER Center Y puts the capsule further below the pivot, so the dog stands HIGHER. Measured: Center Y 0.5/Height 0 ->
+  sank 0.11 m; 0.36 -> floats 0.06 m; 0.28 -> floats 0.11 m. Feet on the ground: Center Y ~0.44
+  (= Height/2 + SkinWidth/scale). Snap To Ground hides small floats but uses up Max Snap Down.
+- `base_joint` -> `root_joint` -> spine / legs / tail bones (skeleton)
+- `mesh` (skinned mesh), `Mouth` (empty)
+`Main Camera`: ThirdPersonCamera (target = Dog).
+
+## Scripts and current behavior
+
+### DogController.cs
+- CharacterController movement, gravity, jump with coyote time, slide on slopes steeper than Slope Limit, pushes Rigidbodies, `AddImpulse` knockback, `Die` / `Respawn` / `Teleport`.
+- Direction: camera-relative. **AD Input Mode**: Turn Camera (A/D rotate the camera, the dog follows) / Camera Relative / Disabled (user uses **Disabled**: mouse steers).
+- **S is disabled** (`enableBackwardInput = false`).
+- **Recenter on start**: on every fresh press of W, if the camera isn't behind the dog (Recenter Angle = 0 -> any angle), the camera swings behind the dog and the dog walks straight. The dog must **never turn its body to start walking** - the user explicitly wants camera repositioning instead of body rotation.
+- `minSpeedWhileTurning` (0.5): the dog keeps walking in an arc while turning, so it never looks frozen.
+- Root motion: Apply Root Motion stays ON; `OnAnimatorMove` (via `DogRootMotionRelay` if the Animator is on a child) reads `animator.deltaPosition` without applying it. **Root Motion Mode**: Code Driven (Walk/Run Speed) or Animation Driven (speed from the clip, smoothed by `rootMotionSmoothing`, falls back to code speed if clips report no root motion).
+- `Movement_f` is driven by the **wanted** speed (not actual velocity - that deadlocked Animation Driven mode). A wall check sets it to idle only for head-on walls **taller than Step Offset**.
+- `showDebugInfo` overlay (top-left).
+
+### ThirdPersonCamera.cs
+- Orbit around a pivot above the dog; optional mouse-wheel zoom (`enableZoom`); sphere-cast collision.
+- Smoothing: rotation sharpness, `lookInputAveraging` (0.04 s, fixed pan judder), **horizontal follow 0 / vertical follow 0.1** (horizontal lag caused wobble while walking).
+- `AddYaw`, `RecenterBehindTarget` (eased speed, ends only when fully aligned; mouse can't interrupt by default: `mouseCanInterruptRecenter = false`).
+- Dynamic effects (each toggleable): idle framing (after 1 s still: closer, narrower FOV, look toward where the dog looks, lower), recenter arc (rises and pulls back mid-swing), pan bank (slight roll when turning).
+
+### DogSlopeAlignment.cs  (working)
+- Goal: tilt the visible dog (`base_joint`) to match slopes while the CharacterController stays upright; lower it so paws touch the slope.
+- Method: 5 down-rays (center, front, back, left, right), pitch/roll applied to `base_joint` in LateUpdate (after the Animator), undone in Update.
+- **Status: working** (verified 2026-12-14: 14 deg ramp -> 14 deg body pitch, nothing overrides the bone).
+- What was wrong: (1) Body Root was set to the Dog object itself, so the whole Dog (CharacterController included) was tilted
+  and fought DogController's rotation -> looked level. Body Root must be `base_joint`; the script now auto-switches to it
+  (with a warning) if Body Root is the Dog. (2) The CharacterController size made the legs sink (see Scene setup).
+- Diagnostics: `showDebugInfo` overlay (top-right), `forceTestPitch` (forces a fixed 20 deg nose-up and disables roll/lowering -
+  diagnostic only, keep off), `logToConsole` + `logInterval` (`[SlopeLog]` lines + a setup report listing Animators and scripts
+  on the Dog; also reports "bone moved after LateUpdate" to detect anything overriding the tilt). Keep logging off normally.
+- Debugging workflow: Claude reads `[SlopeLog]` lines from `%LOCALAPPDATA%\Unity\Editor\Editor.log` after a play test -
+  cheaper and more precise than screenshots.
+- Later: foot IK may be needed for steep slopes.
+
+### On hold
+- Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
+- Reversed walk animation for walking backwards.
+- Option: A/D only orbit the camera while the dog stands still.
