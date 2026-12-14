@@ -105,6 +105,15 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Blue furniture = HidingSpot (hide under desks/tables, 20 spots). 8 EscapePassage cracks (0.35 x 0.9 m) between rooms;
   Art -> 203 is the only way into the sealed classroom. Furniture stays ~1.2 m clear of crack ends.
 
+### Neighborhood greybox (Editor/NeighborhoodGreyboxBuilder.cs)
+- Block-only neighborhood in `Assets/Scenes/Neighborhood_Greybox.unity` to test hiding/escaping outdoors. Menu
+  **Tools > Neighborhood Greybox > Build Scene** (build from a scene with the Dog; overwrites the scene). Self-contained.
+- 70 x 60 m walled map: main street (W-E) + side street (S-N), 7 m roads, 2 m sidewalks, 0.12 m curbs. Four blocks with
+  3 houses each, fenced backyards, and a 3 m alley along the back wall (open to the side street).
+- 25 HidingSpots: all 13 cars (look out toward the road), 8 porches, 4 doghouses (blue). 12 EscapePassage fence gaps
+  (0.35 x 0.7 m): between backyards, and middle backyard -> alley (other backyards have open gates).
+  Materials in `Assets/Greybox/Neighborhood/`.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
