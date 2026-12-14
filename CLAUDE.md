@@ -76,6 +76,15 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - `HidingSpot_TestCar` in the scene is a cube placeholder; the user will replace it with a real car.
 - Full notes, setup steps and the to-do list for improving the feel: `Docs/HidingMechanic.md`.
 
+### EscapePassage.cs + DogEscape.cs  (prototype)
+- Narrow spaces only the dog fits through (made narrower than the dog's 0.42 m capsule, so it can't just walk in;
+  model is ~0.24 m wide). Near either end, **E** (shared with hiding; hiding wins if both are in range).
+- **Iris** mode (default, meant for running away): a soft black circle closes on the dog while it keeps its momentum
+  into the opening, the dog is moved to the far end (controls back, camera snapped behind), the circle opens.
+  **Crawl** mode (alternative): the dog visibly walks the path - the follow camera ends up inside very narrow walls.
+- Passage: End A / End B, optional waypoints, one-way option, crawl speed. Events for enemies: `IsEscaping`,
+  `OnEscapeStart`, `OnEscapeEnd`. `EscapePassage_TestGap` in the scene is a cube placeholder (crack 0.35 x 0.9 m).
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
