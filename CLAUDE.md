@@ -16,6 +16,18 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Remember: changing a default value in code does NOT change values already saved on scene objects - tell the user.
 - The Polygon demo scripts (`POLYGON_DogAnimationController`, dog switcher with arrow keys) should not be in the scene.
 
+## Git conventions
+- Commit messages follow **Conventional Commits**: `type(scope): short summary` - imperative, lowercase, no period, ~70 chars.
+  Optional body after a blank line explains what and why.
+- Types: `feat` (new mechanic/content), `fix` (bug fix), `level` (scenes, greyboxes, level layout), `art` (models,
+  materials, textures, animation, audio), `refactor` (code change without behavior change), `perf`, `docs`,
+  `chore` (packages, project settings, tooling).
+- Scope (optional) = the system touched: `dog`, `camera`, `hiding`, `escape`, `slope`, `school`, `neighborhood`, `editor`...
+  Examples: `feat(hiding): add hiding spots under cars`, `fix(camera): stop judder when panning`,
+  `level(school): add furniture and escape gaps`, `art(dog): change Labrador texture tiling`.
+- Branches: `feature/...`, `fix/...`, `chore/...`, `level/...` from `main`; merge into `main` through a pull request
+  (title = the main commit's summary).
+
 ## Unity Editor bridge (use it)
 - The Unity CLI (`C:\Users\jossc\AppData\Local\Unity\bin\unity.exe`) + `com.unity.pipeline` package let Claude drive the
   **open Editor** directly: read the Console, check compiles, enter/exit Play mode, inspect or change scene objects
