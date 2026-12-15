@@ -197,6 +197,12 @@ public class DogController : MonoBehaviour
     /// <summary>Other scripts can hold the dog in place (e.g. while it barks). Cleared on Respawn.</summary>
     public bool ExternalMovementLock { get; set; }
 
+    /// <summary>Other scripts can slow the dog (e.g. while it sniffs). 1 = normal. Reset on Respawn.</summary>
+    public float ExternalSpeedMultiplier { get; set; } = 1f;
+
+    /// <summary>Other scripts can stop the dog from running (it walks instead). Reset on Respawn.</summary>
+    public bool ExternalBlockRunning { get; set; }
+
     public event System.Action OnJump;
     public event System.Action OnLand;
 
@@ -520,7 +526,8 @@ public class DogController : MonoBehaviour
 
     private void HandleSpeed(Vector3 wishDir, float dt)
     {
-        float targetSpeed = wishDir.magnitude * (_isRunning ? runSpeed : walkSpeed);
+        bool running = _isRunning && !ExternalBlockRunning;
+        float targetSpeed = wishDir.magnitude * (running ? runSpeed : walkSpeed) * Mathf.Max(0f, ExternalSpeedMultiplier);
 
         // Slow down while the dog is still facing away from where it should go, so it turns in a
         // tight arc. Never below Min Speed While Turning: stopping completely makes the dog look
@@ -894,6 +901,8 @@ public class DogController : MonoBehaviour
         _isSleeping = false;
         _movementLocked = false;
         ExternalMovementLock = false;
+        ExternalSpeedMultiplier = 1f;
+        ExternalBlockRunning = false;
 
         if (animator != null)
         {
