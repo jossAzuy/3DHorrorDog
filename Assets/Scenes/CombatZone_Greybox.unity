@@ -10049,6 +10049,7 @@ GameObject:
   - component: {fileID: 326160674}
   - component: {fileID: 326160673}
   - component: {fileID: 326160672}
+  - component: {fileID: 326160683}
   m_Layer: 0
   m_Name: Dog
   m_TagString: Untagged
@@ -10285,6 +10286,11 @@ MonoBehaviour:
   jumpHeight: 0.8
   gravity: -25
   coyoteTime: 0.12
+  syncJumpAnimation: 1
+  standingJumpAirborne: {x: 0.38, y: 1.05}
+  movingJumpAirborne: {x: 0.42, y: 0.9}
+  fallAnimationDelay: 0.15
+  fallPoseTime: 0.62
   groundMask:
     serializedVersion: 2
     m_Bits: 4294967295
@@ -10376,6 +10382,28 @@ Transform:
   - {fileID: 42397309}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &326160683
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 326160671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8a999e1f1eb4b8a4dbf1d8f33c3132a4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DogTailWag
+  wagWhenIdle: 1
+  idleDelay: 1
+  fadeTime: 0.5
+  wagWhileSitting: 1
+  frequency: 2.2
+  swingAngle: 50
+  liftAngle: 30
+  waveLag: 0.45
+  variation: 0.35
+  tailBones: []
 --- !u!1 &328085739
 GameObject:
   m_ObjectHideFlags: 0
