@@ -255,6 +255,17 @@ public class DogHiding : MonoBehaviour
         IsTransitioning = false;
     }
 
+    /// <summary>Leaves the hiding spot at once (no fade), e.g. when an enemy pulls the dog out.</summary>
+    public void ForceExit()
+    {
+        if (CurrentSpot == null && !IsHidden && !IsTransitioning)
+            return;
+
+        StopAllCoroutines();
+        _fade = 0f;
+        ExitImmediately();
+    }
+
     /// <summary>Restores the dog, model and camera without any fade.</summary>
     private void ExitImmediately()
     {

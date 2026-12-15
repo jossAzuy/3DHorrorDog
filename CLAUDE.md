@@ -114,6 +114,16 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (0.35 x 0.7 m): between backyards, and middle backyard -> alley (other backyards have open gates).
   Materials in `Assets/Greybox/Neighborhood/`.
 
+### Stalker.cs + Editor/StalkerSetup.cs  (prototype enemy)
+- NavMeshAgent AI: Patrol -> Investigate (hears running 9 m / walking 2.5 m) -> Chase (sees 14 m / 110 deg; keeps tracking
+  2.5 s after losing sight) -> Search (checks nearest hiding spots, 40% find chance) -> Caught (pulls the dog out with
+  `DogHiding.ForceExit()`, Die, fade, Respawn, stalker returns home, 4 s grace). Saw the dog hide (0.6 s window) =
+  goes straight to that spot. Saw it escape = goes around if possible. Chase 4 m/s vs dog run 4.5.
+- Builds a runtime NavMesh from colliders if none exists (radius 0.4 keeps escape gaps blocked, step 0.3 keeps it off
+  tables/cars). The prefab's NavMeshAgent is saved disabled on purpose (enabled once a NavMesh exists).
+- **Tools > Stalker > Add To Open Scene** places the prefab (`Assets/Enemies/Stalker/`); both greybox scenes have one
+  (rebuilding a greybox removes it). Notes: `Docs/StalkerEnemy.md`.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
