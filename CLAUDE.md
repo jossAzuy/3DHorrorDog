@@ -163,6 +163,13 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   `ExternalBlockRunning`. One particle system + material per scent color (boosted against the desaturation).
 - Notes and tuning ideas: `Docs/SmellMechanic.md`.
 
+### DogTailWag.cs  (on the Dog in Neighborhood_Greybox and CombatZone_Greybox)
+- Idle tail wag: after `idleDelay` (1 s) standing still with no button pressed, the tail lifts (`liftAngle` 30) and
+  wags (`frequency` 2.2/s, `swingAngle` 50, `waveLag` = whip down the tail, Perlin `variation`); fades in/out.
+  Stops while moving, airborne, sleeping, dead, dragging, hidden, escaping, barking or sniffing. `WagAmount` (0..1).
+- Rotates the tail bones (`tail_C0_0..4_joint`) in LateUpdate. The pack's `Advanced_Tail` layer is NOT used: its
+  "tail up" clip moves 63 other bones too (same problem as the head layer).
+
 ### DogDrag.cs + Draggable.cs + Editor/WoundedSoldierSetup.cs  (prototype, only in Neighborhood_Greybox)
 - **E** near a Draggable's collar: the dog bites it and drags it walking backward (walk clip reversed through
   `LocomotionSpeed_f` in `Assets/DogAnimation/Animation_Dog_Game.controller`, a copy of the Synty controller).
