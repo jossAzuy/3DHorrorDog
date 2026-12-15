@@ -165,6 +165,13 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Placeholder soldier: block ragdoll (torso/hips/legs joints), Tools > Wounded Soldier. Notes: `Docs/SoldierDrag.md`.
 - The neighborhood Dog wears the war/medic vest (`SK_Chr_Attach_Vest_War_Labrador_01` on).
 
+### Combat zone greybox (Editor/CombatZoneGreyboxBuilder.cs + ExtractionPoint.cs)
+- Rescue test level `Assets/Scenes/CombatZone_Greybox.unity`: **Tools > Combat Zone Greybox > Build Scene** (build
+  from Neighborhood_Greybox; copies its Dog/camera/light/volume; overwrites the scene). 48 x 44 m: safe zone with the
+  extraction pad (SW, dog spawn), rubble street with wrecks/barricade, ruins, tank-trap yard; soldier in the NE ruin.
+- `ExtractionPoint`: body's grip point inside the radius -> dog lets go, body locked, "SOLDIER EXTRACTED";
+  objective line at the top of the screen. Notes: `Docs/CombatZone.md`.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
