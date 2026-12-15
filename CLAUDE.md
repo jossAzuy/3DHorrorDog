@@ -48,6 +48,16 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - `mesh` (skinned mesh), `Mouth` (empty)
 `Main Camera`: ThirdPersonCamera (target = Dog).
 
+## Scripts layout (`Assets/Scripts/`)
+- `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
+- `Dog/Abilities`: DogBark, DogSmell, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
+- `Camera`: ThirdPersonCamera. `Enemies`: Stalker. `UI`: ThreatFeedback.
+- `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
+- `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
+- New scripts go in the matching folder. Move scripts **inside Unity** (or with their `.meta`), never alone: the `.meta`
+  GUID is what scenes and prefabs reference.
+- Mechanics are set up and tested only in the scene open in the Editor (currently `CombatZone_Greybox`), not in every scene.
+
 ## Scripts and current behavior
 
 ### DogController.cs
@@ -109,7 +119,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Passage: End A / End B, optional waypoints, one-way option, crawl speed. Events for enemies: `IsEscaping`,
   `OnEscapeStart`, `OnEscapeEnd`. `EscapePassage_TestGap` in the scene is a cube placeholder (crack 0.35 x 0.9 m).
 
-### School greybox (Editor/SchoolGreyboxBuilder.cs + SchoolGreyboxFurniture.cs)
+### School greybox (Scripts/Editor/SchoolGreyboxBuilder.cs + SchoolGreyboxFurniture.cs)
 - Block-only greybox of the demo level's upper floor (school) in `Assets/Scenes/School_Greybox.unity`, to test scale and feel.
   Menu **Tools > School Greybox > Build Scene** regenerates it (overwrites the scene: change layouts in the scripts, not by hand).
 - Scale: classrooms 8 x 8 m, corridor 4 m, floor 88 x 20 m, walls 3.2 m, doors 1.2 x 2.2 m. Copies Dog, Main Camera,
@@ -117,7 +127,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Blue furniture = HidingSpot (hide under desks/tables, 20 spots). 8 EscapePassage cracks (0.35 x 0.9 m) between rooms;
   Art -> 203 is the only way into the sealed classroom. Furniture stays ~1.2 m clear of crack ends.
 
-### Neighborhood greybox (Editor/NeighborhoodGreyboxBuilder.cs)
+### Neighborhood greybox (Scripts/Editor/NeighborhoodGreyboxBuilder.cs)
 - Block-only neighborhood in `Assets/Scenes/Neighborhood_Greybox.unity` to test hiding/escaping outdoors. Menu
   **Tools > Neighborhood Greybox > Build Scene** (build from a scene with the Dog; overwrites the scene). Self-contained.
 - 70 x 60 m walled map: main street (W-E) + side street (S-N), 7 m roads, 2 m sidewalks, 0.12 m curbs. Four blocks with
@@ -126,7 +136,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (0.35 x 0.7 m): between backyards, and middle backyard -> alley (other backyards have open gates).
   Materials in `Assets/Greybox/Neighborhood/`.
 
-### Stalker.cs + Editor/StalkerSetup.cs  (prototype enemy)
+### Stalker.cs + Scripts/Editor/StalkerSetup.cs  (prototype enemy)
 - NavMeshAgent AI: Patrol -> Investigate (hears running 9 m / walking 2.5 m) -> Chase (sees 14 m / 110 deg; keeps tracking
   2.5 s after losing sight) -> Search (checks nearest hiding spots, 40% find chance) -> Caught (pulls the dog out with
   `DogHiding.ForceExit()`, Die, fade, Respawn, stalker returns home, 4 s grace). Saw the dog hide (0.6 s window) =
@@ -204,7 +214,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - **Pending (user feedback 2026-12-15):** the mechanic works in general; the user has a few details to polish
   later (not listed yet). Ask before changing its feel.
 
-### DogDrag.cs + Draggable.cs + Editor/WoundedSoldierSetup.cs  (prototype, only in Neighborhood_Greybox)
+### DogDrag.cs + Draggable.cs + Scripts/Editor/WoundedSoldierSetup.cs  (prototype, only in Neighborhood_Greybox)
 - **E** near a Draggable's collar: the dog bites it and drags it walking backward (walk clip reversed through
   `LocomotionSpeed_f` in `Assets/DogAnimation/Animation_Dog_Game.controller`, a copy of the Synty controller).
   Neck bent down in code (`headDownAngle`; the pack's head layer bends the whole body, don't use it), mouth open via
@@ -216,7 +226,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Placeholder soldier: block ragdoll (torso/hips/legs joints), Tools > Wounded Soldier. Notes: `Docs/SoldierDrag.md`.
 - The neighborhood Dog wears the war/medic vest (`SK_Chr_Attach_Vest_War_Labrador_01` on).
 
-### Combat zone greybox (Editor/CombatZoneGreyboxBuilder.cs + ExtractionPoint.cs)
+### Combat zone greybox (Scripts/Editor/CombatZoneGreyboxBuilder.cs + ExtractionPoint.cs)
 - Rescue test level `Assets/Scenes/CombatZone_Greybox.unity`: **Tools > Combat Zone Greybox > Build Scene** (build
   from Neighborhood_Greybox; copies its Dog/camera/light/volume; overwrites the scene). 48 x 44 m: safe zone with the
   extraction pad (SW, dog spawn), rubble street with wrecks/barricade, ruins, tank-trap yard; soldier in the NE ruin.

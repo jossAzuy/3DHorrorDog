@@ -26,8 +26,8 @@ There is **no crouch animation**: the fade covers the moment of getting in and o
 
 | Script | Goes on | Job |
 |---|---|---|
-| `Assets/HidingSpot.cs` | Each hiding place (car, bed, bench...) | Defines the spot: prompt text, range, Hide/View/Exit points, look limits. Draws gizmos in the Scene view. |
-| `Assets/DogHiding.cs` | The `Dog` | Finds the nearest free spot, handles the key, the fade, moving the dog, and the hidden camera. |
+| `Assets/Scripts/Interactables/HidingSpot.cs` | Each hiding place (car, bed, bench...) | Defines the spot: prompt text, range, Hide/View/Exit points, look limits. Draws gizmos in the Scene view. |
+| `Assets/Scripts/Dog/Abilities/DogHiding.cs` | The `Dog` | Finds the nearest free spot, handles the key, the fade, moving the dog, and the hidden camera. |
 
 ### For enemies (later)
 `DogHiding` exposes:

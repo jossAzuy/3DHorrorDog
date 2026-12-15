@@ -1,7 +1,7 @@
 # Combat zone greybox (rescue test)
 
 Block-only test level for the rescue loop: find the wounded soldier and drag him back to the extraction point.
-Scene `Assets/Scenes/CombatZone_Greybox.unity`, built by `Assets/Editor/CombatZoneGreyboxBuilder.cs`
+Scene `Assets/Scenes/CombatZone_Greybox.unity`, built by `Assets/Scripts/Editor/CombatZoneGreyboxBuilder.cs`
 (**Tools > Combat Zone Greybox > Build Scene**, from a scene with the Dog, e.g. Neighborhood_Greybox: the Dog, Main
 Camera, light and volume are copied from it). Rebuilding overwrites the scene: change the layout in the builder.
 Materials in `Assets/Greybox/CombatZone/`.

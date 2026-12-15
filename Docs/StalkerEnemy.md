@@ -46,9 +46,9 @@ dog in any direction. Far away it takes a moment to react (the % above its head)
 
 ## Scripts
 
-- `Assets/Stalker.cs`: the AI (NavMeshAgent). Every number above is an Inspector setting with a tooltip.
+- `Assets/Scripts/Enemies/Stalker.cs`: the AI (NavMeshAgent). Every number above is an Inspector setting with a tooltip.
   Events for future systems: `OnStateChanged`, `OnCaughtDog`, plus `CurrentState`, `CanSeeTarget`, `LastKnownPosition`.
-- `Assets/Editor/StalkerSetup.cs`: menus **Tools > Stalker > Add To Open Scene** and **Rebuild Prefab**.
+- `Assets/Scripts/Editor/StalkerSetup.cs`: menus **Tools > Stalker > Add To Open Scene** and **Rebuild Prefab**.
 - `Assets/Enemies/Stalker/`: prefab and materials.
 - `DogHiding.ForceExit()` was added so the stalker can pull the dog out.
 
