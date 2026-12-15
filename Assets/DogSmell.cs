@@ -271,7 +271,7 @@ public class DogSmell : MonoBehaviour
 
     public bool CanSniff()
     {
-        if (_dog != null && _dog.IsDead)
+        if (_dog != null && (_dog.IsDead || _dog.IsPlayingDead))
             return false;
         if (_escape != null && _escape.IsEscaping)
             return false;

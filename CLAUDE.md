@@ -191,6 +191,19 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   looks very choppy (it's the walk clip slowed to 0.3 under a code pose). Future update: a real crawl clip, or
   smoother procedural motion (body sway/bob, paws planted without sliding, less abrupt steps). Keep Crouch for now.
 
+### DogPlayDead.cs  (prototype, on the Dog in Neighborhood_Greybox and CombatZone_Greybox)
+- **G** drops the dog with the pack's death animation (`Death_b`, Death_Stand); **G** again or **W** gets up (after
+  `minDuration` 1 s; then `getUpTime` 0.5 s movement lock). The pack has no get-up clip: standing up is the animator's
+  quick Death_Stand -> Locomotion blend.
+- Breathing in LateUpdate after `breathDelay` (1.6 s): spine_C0_2 moves up and spine_C0_4 back down, so only the ribs
+  rise (~1.1 cm, `breathRate` 0.35/s, Perlin `breathVariation`); head and legs stay still. `BreathAmount` is public.
+- `DogController.IsPlayingDead` (separate from `IsDead`): no move/jump/sit/actions/blink; bark, sniff, hide, escape,
+  drag, crouch and tail wag all check it. A real `Die()` while playing dead takes over.
+- For enemies later (not used yet): `IsPlayingDead`, `TimePlayingDead`, `BreathAmount`, `OnPlayDeadStart/End`.
+  Idea: being seen dropping, or a close look at the breathing, could give the trick away.
+- **Pending (user feedback 2026-12-15):** the mechanic works in general; the user has a few details to polish
+  later (not listed yet). Ask before changing its feel.
+
 ### DogDrag.cs + Draggable.cs + Editor/WoundedSoldierSetup.cs  (prototype, only in Neighborhood_Greybox)
 - **E** near a Draggable's collar: the dog bites it and drags it walking backward (walk clip reversed through
   `LocomotionSpeed_f` in `Assets/DogAnimation/Animation_Dog_Game.controller`, a copy of the Synty controller).

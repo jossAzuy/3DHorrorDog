@@ -137,7 +137,7 @@ public class DogBark : MonoBehaviour
     {
         if (!IsReady || IsBarking)
             return false;
-        if (_dog != null && _dog.IsDead)
+        if (_dog != null && (_dog.IsDead || _dog.IsPlayingDead))
             return false;
         if (_escape != null && _escape.IsEscaping)
             return false;
