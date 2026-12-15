@@ -1,0 +1,836 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.AI;
+
+/// <summary>
+/// Stalker enemy: patrols, chases the dog relentlessly on sight, and searches hiding spots when it loses it.
+/// Built to test the hiding and escape mechanics.
+///
+/// States
+/// - Patrol: walks between patrol points (or random spots around its home) and pauses to listen.
+/// - Investigate: walks to a noise (the dog running nearby).
+/// - Chase: runs after the dog. For a short time after losing sight it still "knows" where the dog is,
+///   so breaking line of sight alone is not enough: hide or squeeze through a gap.
+/// - Search: checks the hiding spots around where it lost the dog. If it SAW the dog hide, it goes straight
+///   to that spot and pulls it out. Otherwise each check of the right spot finds the dog only by chance.
+/// - Caught: the dog dies, the screen fades, the dog respawns and the stalker goes back to its home.
+///
+/// It can't follow through escape gaps (they're narrower than its NavMesh), so it gives up there and searches.
+/// Needs no baked NavMesh: if there is none it builds one from the scene's colliders when Play starts.
+/// </summary>
+[RequireComponent(typeof(NavMeshAgent))]
+public class Stalker : MonoBehaviour
+{
+    public enum State { Patrol, Investigate, Chase, Search, Caught }
+
+    // ============================================================
+    // REFERENCES
+    // ============================================================
+    [Header("REFERENCES")]
+    [Tooltip("The dog. Found automatically if empty.")]
+    public DogController target;
+
+    // ============================================================
+    // MOVEMENT
+    // ============================================================
+    [Header("MOVEMENT")]
+    [Tooltip("Walking speed while patrolling (m/s).")]
+    public float patrolSpeed = 1.3f;
+
+    [Tooltip("Speed while investigating a noise or searching (m/s).")]
+    public float searchSpeed = 2.2f;
+
+    [Tooltip("Speed while chasing (m/s). The dog runs at 4.5, so it can outrun the stalker slowly.")]
+    public float chaseSpeed = 4f;
+
+    [Tooltip("How fast it turns (degrees per second).")]
+    public float turnSpeed = 360f;
+
+    // ============================================================
+    // PATROL
+    // ============================================================
+    [Header("PATROL")]
+    [Tooltip("Points to patrol in order. Empty = random reachable spots within Patrol Radius of where it starts.")]
+    public Transform[] patrolPoints = new Transform[0];
+
+    [Tooltip("Radius around its start position used for random patrol spots.")]
+    public float patrolRadius = 25f;
+
+    [Tooltip("Pause at each patrol point (min, max seconds).")]
+    public Vector2 patrolPause = new Vector2(1f, 3f);
+
+    // ============================================================
+    // SENSES
+    // ============================================================
+    [Header("SIGHT")]
+    [Tooltip("How far it can see (m).")]
+    public float viewDistance = 14f;
+
+    [Tooltip("Field of view (degrees, total).")]
+    public float viewAngle = 110f;
+
+    [Tooltip("Height of its eyes above its feet (m).")]
+    public float eyeHeight = 1.7f;
+
+    [Tooltip("Within this distance it notices the dog in any direction (m).")]
+    public float closeSenseRadius = 1.8f;
+
+    [Tooltip("Seconds of continuous sight needed to start a chase at the edge of its view. Closer = faster.")]
+    public float detectionTime = 0.5f;
+
+    [Tooltip("Layers that block its sight.")]
+    public LayerMask sightBlockers = ~0;
+
+    [Header("HEARING")]
+    [Tooltip("Hears the dog running within this distance, even through walls (m).")]
+    public float hearRunRadius = 9f;
+
+    [Tooltip("Hears the dog walking within this distance (m).")]
+    public float hearWalkRadius = 2.5f;
+
+    [Tooltip("Multiplies the range of barks (each bark sets its own range). 0 = deaf to barks.")]
+    public float barkHearingMultiplier = 1f;
+
+    [Tooltip("Speed when heading to a bark (m/s). Faster than searching: it wants to know what that was.")]
+    public float barkInvestigateSpeed = 3f;
+
+    // ============================================================
+    // CHASE
+    // ============================================================
+    [Header("CHASE")]
+    [Tooltip("After losing sight it keeps tracking the dog's real position for this long (s). Hiding or escaping " +
+             "during this time still works, but it will search near where the dog disappeared.")]
+    public float trackingAfterLostSight = 2.5f;
+
+    [Tooltip("If the dog hides within this many seconds of being seen, the stalker knows which spot it used.")]
+    public float sawHideWindow = 0.6f;
+
+    [Tooltip("Catches the dog within this distance (m).")]
+    public float catchDistance = 1.3f;
+
+    [Tooltip("Seconds stuck at the end of a path that can't reach the dog (e.g. it went through a gap) before searching.")]
+    public float giveUpWhenBlocked = 1.5f;
+
+    // ============================================================
+    // SEARCH
+    // ============================================================
+    [Header("SEARCH")]
+    [Tooltip("Hiding spots within this distance of where it lost the dog get checked (m).")]
+    public float searchRadius = 9f;
+
+    [Tooltip("How many hiding spots it checks per search.")]
+    public int spotsToCheck = 2;
+
+    [Tooltip("Seconds spent checking each spot / looking around.")]
+    public float checkTime = 1.6f;
+
+    [Range(0f, 1f)]
+    [Tooltip("Chance to find the dog when it checks the spot the dog is hiding in (if it didn't see the dog hide).")]
+    public float findChance = 0.4f;
+
+    [Tooltip("Gives up and patrols again after searching this long (s).")]
+    public float searchDuration = 15f;
+
+    // ============================================================
+    // CATCH
+    // ============================================================
+    [Header("CATCH")]
+    [Tooltip("Seconds between the catch and the screen going black.")]
+    public float caughtHoldTime = 1.2f;
+
+    [Tooltip("Fade to / from black (s).")]
+    public float caughtFadeTime = 0.8f;
+
+    [Tooltip("After the dog respawns the stalker ignores it for this long (s).")]
+    public float graceAfterRespawn = 4f;
+
+    [Tooltip("Send the stalker back to its start position when it catches the dog.")]
+    public bool returnHomeAfterCatch = true;
+
+    // ============================================================
+    // NAVMESH
+    // ============================================================
+    [Header("NAVMESH")]
+    [Tooltip("If there is no NavMesh when Play starts, build one from the scene's colliders.")]
+    public bool buildNavMeshIfMissing = true;
+
+    [Tooltip("Radius used to build the runtime NavMesh. Must be over half the width of an escape gap so it can't follow.")]
+    public float navMeshAgentRadius = 0.4f;
+
+    [Tooltip("Highest step it can climb when building the runtime NavMesh (keeps it off tables and cars).")]
+    public float navMeshStepHeight = 0.3f;
+
+    // ============================================================
+    // DEBUG
+    // ============================================================
+    [Header("DEBUG")]
+    [Tooltip("Shows its state above its head.")]
+    public bool showDebugState = true;
+
+    [Tooltip("Logs state changes to the Console.")]
+    public bool logStateChanges = false;
+
+    // ============================================================
+    // PUBLIC STATE
+    // ============================================================
+    public State CurrentState { get; private set; } = State.Patrol;
+    public bool CanSeeTarget { get; private set; }
+    public Vector3 LastKnownPosition { get; private set; }
+
+    public event System.Action<State> OnStateChanged;
+    public event System.Action OnCaughtDog;
+
+    /// <summary>Raised when it hears a bark (the bark's position). Used for the dog's "instinct" feedback.</summary>
+    public event System.Action<Stalker, Vector3> OnHeardBark;
+
+    /// <summary>Every active stalker.</summary>
+    public static readonly List<Stalker> All = new List<Stalker>();
+
+    // ============================================================
+    // INTERNAL
+    // ============================================================
+    private NavMeshAgent _agent;
+    private DogHiding _hiding;
+    private DogEscape _escape;
+
+    private Vector3 _home;
+    private Quaternion _homeRotation;
+    private bool _ready;
+
+    private float _lastSeenTime = -999f;
+    private float _awareness;      // 0..1, chase starts at 1
+    private float _graceUntil;
+    private float _blockedTimer;
+
+    private int _patrolIndex;
+    private float _waitUntil;
+    private bool _waiting;
+
+    private readonly List<(Vector3 position, HidingSpot spot, float chance)> _searchQueue = new List<(Vector3, HidingSpot, float)>();
+    private float _searchEndTime;
+    private float _lookBaseYaw;
+
+    private float _fade;
+    private static NavMeshDataInstance _runtimeNavMesh;
+
+    // ============================================================
+    // LIFECYCLE
+    // ============================================================
+    private void Awake()
+    {
+        _agent = GetComponent<NavMeshAgent>();
+        _agent.enabled = false; // enabled once a NavMesh exists
+
+        if (target == null)
+            target = FindFirstObjectByType<DogController>();
+        if (target != null)
+        {
+            _hiding = target.GetComponent<DogHiding>();
+            _escape = target.GetComponent<DogEscape>();
+        }
+
+        _home = transform.position;
+        _homeRotation = transform.rotation;
+    }
+
+    private void OnEnable()
+    {
+        if (_hiding != null) _hiding.OnHide += HandleDogHid;
+        if (_escape != null) _escape.OnEscapeStart += HandleDogEscaping;
+        DogBark.OnBark += HandleBark;
+        All.Add(this);
+    }
+
+    private void OnDisable()
+    {
+        if (_hiding != null) _hiding.OnHide -= HandleDogHid;
+        if (_escape != null) _escape.OnEscapeStart -= HandleDogEscaping;
+        DogBark.OnBark -= HandleBark;
+        All.Remove(this);
+    }
+
+    private void Start()
+    {
+        if (!NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2f, NavMesh.AllAreas))
+        {
+            if (buildNavMeshIfMissing)
+                BuildRuntimeNavMesh();
+
+            if (!NavMesh.SamplePosition(transform.position, out hit, 3f, NavMesh.AllAreas))
+            {
+                Debug.LogWarning("[Stalker] No NavMesh near the stalker: it can't move.", this);
+                enabled = false;
+                return;
+            }
+        }
+
+        _agent.enabled = true;
+        _agent.Warp(hit.position);
+        _agent.angularSpeed = turnSpeed;
+        _agent.acceleration = 12f;
+        _agent.autoBraking = true;
+        _home = hit.position;
+        _ready = true;
+
+        if (target == null)
+            Debug.LogWarning("[Stalker] No DogController in the scene: nothing to chase.", this);
+
+        EnterPatrol();
+    }
+
+    private void Update()
+    {
+        if (!_ready || target == null || CurrentState == State.Caught)
+            return;
+
+        float dt = Time.deltaTime;
+        UpdateSenses(dt);
+
+        switch (CurrentState)
+        {
+            case State.Patrol: UpdatePatrol(); break;
+            case State.Investigate: UpdateInvestigate(); break;
+            case State.Chase: UpdateChase(dt); break;
+            case State.Search: UpdateSearch(); break;
+        }
+    }
+
+    // ============================================================
+    // SENSES
+    // ============================================================
+    private bool DogHidden => _hiding != null && (_hiding.IsHidden || _hiding.IsTransitioning);
+    private bool DogEscaping => _escape != null && _escape.IsEscaping;
+    private Vector3 DogCenter => target.transform.position + Vector3.up * 0.3f;
+    private Vector3 Eye => transform.position + Vector3.up * eyeHeight;
+
+    private void UpdateSenses(float dt)
+    {
+        bool ignore = Time.time < _graceUntil || target.IsDead || DogHidden || DogEscaping;
+        CanSeeTarget = !ignore && SeesDog();
+
+        if (CanSeeTarget)
+        {
+            _lastSeenTime = Time.time;
+            LastKnownPosition = target.transform.position;
+
+            if (CurrentState != State.Chase)
+            {
+                // Closer = faster reaction; within the close-sense radius it's instant.
+                float distance = Vector3.Distance(transform.position, target.transform.position);
+                float speed = distance <= closeSenseRadius ? 100f : Mathf.Lerp(3f, 1f, distance / viewDistance);
+                _awareness += dt / Mathf.Max(0.01f, detectionTime) * speed;
+                if (_awareness >= 1f)
+                    EnterChase();
+            }
+            return;
+        }
+
+        _awareness = Mathf.Max(0f, _awareness - dt * 0.5f);
+
+        // Hearing: only reacts if not already chasing.
+        if (ignore || CurrentState == State.Chase)
+            return;
+
+        float flat = FlatDistance(transform.position, target.transform.position);
+        bool moving = target.CurrentSpeed > 0.1f;
+        if ((target.IsRunning && moving && flat <= hearRunRadius) || (moving && flat <= hearWalkRadius))
+            EnterInvestigate(target.transform.position, searchSpeed, false);
+    }
+
+    private bool SeesDog()
+    {
+        Vector3 toDog = DogCenter - Eye;
+        float distance = toDog.magnitude;
+        float flat = FlatDistance(transform.position, target.transform.position);
+
+        if (flat > closeSenseRadius)
+        {
+            if (distance > viewDistance)
+                return false;
+            Vector3 flatDir = new Vector3(toDog.x, 0f, toDog.z);
+            if (Vector3.Angle(transform.forward, flatDir) > viewAngle * 0.5f)
+                return false;
+        }
+
+        return HasLineOfSight();
+    }
+
+    private bool HasLineOfSight()
+    {
+        Vector3 toDog = DogCenter - Eye;
+        float distance = toDog.magnitude;
+        RaycastHit[] hits = Physics.RaycastAll(Eye, toDog / distance, distance, sightBlockers, QueryTriggerInteraction.Ignore);
+        foreach (RaycastHit hit in hits)
+        {
+            Transform t = hit.transform;
+            if (t.IsChildOf(transform) || t.IsChildOf(target.transform))
+                continue;
+            return false; // something else is in the way
+        }
+        return true;
+    }
+
+    private void HandleDogHid(HidingSpot spot)
+    {
+        if (!_ready || spot == null || Time.time < _graceUntil)
+            return;
+
+        if (Time.time - _lastSeenTime <= sawHideWindow)
+        {
+            // It saw the dog get in: go straight there and pull it out.
+            LastKnownPosition = spot.transform.position;
+            Log($"saw the dog hide in {spot.name}");
+            EnterSearch(LastKnownPosition, spot);
+        }
+    }
+
+    private void HandleBark(Vector3 position, float range)
+    {
+        if (!_ready || CurrentState == State.Caught || Time.time < _graceUntil)
+            return;
+        if (FlatDistance(transform.position, position) > range * barkHearingMultiplier)
+            return;
+
+        OnHeardBark?.Invoke(this, position);
+        Log("heard a bark");
+
+        // Already chasing and still on the dog's trail: the bark changes nothing.
+        if (CurrentState == State.Chase && Time.time - _lastSeenTime <= trackingAfterLostSight)
+            return;
+
+        // A bark from inside a hiding spot gives the spot away.
+        if (_hiding != null && _hiding.IsHidden && _hiding.CurrentSpot != null)
+        {
+            LastKnownPosition = position;
+            EnterSearch(position, _hiding.CurrentSpot);
+            return;
+        }
+
+        EnterInvestigate(position, barkInvestigateSpeed, true);
+    }
+
+    private void HandleDogEscaping(EscapePassage passage)
+    {
+        if (!_ready || passage == null || Time.time - _lastSeenTime > sawHideWindow)
+            return;
+
+        // It saw the dog squeeze through: head for the far side if there's a way around, otherwise search here.
+        Vector3 dog = target.transform.position;
+        Vector3 farEnd = Vector3.Distance(dog, passage.EndAPosition) > Vector3.Distance(dog, passage.EndBPosition)
+            ? passage.EndAPosition : passage.EndBPosition;
+
+        var path = new NavMeshPath();
+        bool reachable = _agent.CalculatePath(farEnd, path) && path.status == NavMeshPathStatus.PathComplete;
+        LastKnownPosition = reachable ? farEnd : dog;
+        Log(reachable ? "saw the dog escape, going around" : "saw the dog escape, can't follow");
+        EnterSearch(LastKnownPosition, null);
+    }
+
+    // ============================================================
+    // STATES
+    // ============================================================
+    private void SetState(State state)
+    {
+        if (CurrentState == state)
+            return;
+        CurrentState = state;
+        Log("-> " + state);
+        OnStateChanged?.Invoke(state);
+    }
+
+    private void EnterPatrol()
+    {
+        SetState(State.Patrol);
+        _agent.speed = patrolSpeed;
+        _waiting = false;
+        GoTo(NextPatrolPoint());
+    }
+
+    private void UpdatePatrol()
+    {
+        if (!Arrived())
+            return;
+
+        if (!_waiting)
+        {
+            _waiting = true;
+            _waitUntil = Time.time + Random.Range(patrolPause.x, patrolPause.y);
+            BeginLookAround();
+        }
+        else if (Time.time >= _waitUntil)
+        {
+            EndLookAround();
+            _waiting = false;
+            GoTo(NextPatrolPoint());
+        }
+        else
+        {
+            LookAround();
+        }
+    }
+
+    private void EnterInvestigate(Vector3 position, float speed, bool force)
+    {
+        if (!force && CurrentState == State.Investigate && FlatDistance(position, LastKnownPosition) < 1.5f)
+            return;
+
+        LastKnownPosition = position;
+        SetState(State.Investigate);
+        EndLookAround();
+        _waiting = false;
+        _agent.speed = speed;
+        GoTo(position);
+    }
+
+    private void UpdateInvestigate()
+    {
+        if (Arrived())
+            EnterSearch(LastKnownPosition, null);
+    }
+
+    private void EnterChase()
+    {
+        SetState(State.Chase);
+        EndLookAround();
+        _agent.speed = chaseSpeed;
+        _blockedTimer = 0f;
+        _awareness = 1f;
+    }
+
+    private void UpdateChase(float dt)
+    {
+        bool tracking = Time.time - _lastSeenTime <= trackingAfterLostSight && !DogHidden && !DogEscaping && !target.IsDead;
+        if (tracking)
+            LastKnownPosition = target.transform.position;
+
+        GoTo(LastKnownPosition);
+
+        // Catch.
+        if (tracking && !target.IsDead && FlatDistance(transform.position, target.transform.position) <= catchDistance && HasLineOfSight())
+        {
+            StartCoroutine(CatchRoutine());
+            return;
+        }
+
+        // The dog is somewhere it can't reach (e.g. through a gap): stand there a moment, then search.
+        if (!_agent.pathPending && _agent.pathStatus == NavMeshPathStatus.PathPartial && _agent.remainingDistance < 0.6f)
+        {
+            _blockedTimer += dt;
+            if (_blockedTimer >= giveUpWhenBlocked)
+                EnterSearch(transform.position, null);
+            return;
+        }
+        _blockedTimer = 0f;
+
+        // Lost it and reached the last place it was: search.
+        if (!tracking && Arrived())
+            EnterSearch(LastKnownPosition, null);
+    }
+
+    private void EnterSearch(Vector3 center, HidingSpot knownSpot)
+    {
+        SetState(State.Search);
+        EndLookAround();
+        _agent.speed = searchSpeed;
+        _searchEndTime = Time.time + searchDuration;
+        _searchQueue.Clear();
+        _waiting = false;
+
+        if (knownSpot != null)
+        {
+            _searchQueue.Add((SpotCheckPosition(knownSpot), knownSpot, 1f));
+        }
+        else
+        {
+            // Look around where it lost the dog, then check the nearest hiding spots.
+            _searchQueue.Add((center, null, 0f));
+
+            var spots = new List<HidingSpot>();
+            foreach (HidingSpot spot in HidingSpot.All)
+            {
+                if (spot != null && FlatDistance(spot.transform.position, center) <= searchRadius)
+                    spots.Add(spot);
+            }
+            spots.Sort((a, b) => FlatDistance(a.transform.position, center).CompareTo(FlatDistance(b.transform.position, center)));
+            for (int i = 0; i < spots.Count && i < spotsToCheck; i++)
+                _searchQueue.Add((SpotCheckPosition(spots[i]), spots[i], findChance));
+        }
+
+        GoTo(_searchQueue[0].position);
+    }
+
+    private void UpdateSearch()
+    {
+        if (_searchQueue.Count == 0 || Time.time >= _searchEndTime)
+        {
+            EndLookAround();
+            EnterPatrol();
+            return;
+        }
+
+        if (!Arrived())
+            return;
+
+        var current = _searchQueue[0];
+
+        if (!_waiting)
+        {
+            _waiting = true;
+            _waitUntil = Time.time + checkTime;
+            if (current.spot != null)
+                FaceTowards(current.spot.transform.position);
+            BeginLookAround();
+            return;
+        }
+
+        if (current.spot == null)
+            LookAround();
+
+        if (Time.time < _waitUntil)
+            return;
+
+        EndLookAround();
+        _waiting = false;
+
+        // Checked a hiding spot: is the dog in it?
+        if (current.spot != null && _hiding != null && _hiding.IsHidden && _hiding.CurrentSpot == current.spot &&
+            Random.value <= current.chance)
+        {
+            Log($"found the dog in {current.spot.name}");
+            StartCoroutine(CatchRoutine());
+            return;
+        }
+
+        _searchQueue.RemoveAt(0);
+        if (_searchQueue.Count > 0)
+            GoTo(_searchQueue[0].position);
+    }
+
+    private IEnumerator CatchRoutine()
+    {
+        SetState(State.Caught);
+        _agent.isStopped = true;
+        _agent.ResetPath();
+        EndLookAround();
+
+        if (_hiding != null && (_hiding.IsHidden || _hiding.CurrentSpot != null))
+            _hiding.ForceExit(); // pulled out of the hiding spot
+
+        FaceTowards(target.transform.position);
+        target.Die();
+        OnCaughtDog?.Invoke();
+
+        yield return new WaitForSeconds(caughtHoldTime);
+        yield return Fade(1f);
+
+        target.Respawn();
+        if (returnHomeAfterCatch)
+        {
+            _agent.Warp(_home);
+            transform.rotation = _homeRotation;
+        }
+
+        _lastSeenTime = -999f;
+        _awareness = 0f;
+        _graceUntil = Time.time + graceAfterRespawn;
+        _agent.isStopped = false;
+        EnterPatrol();
+
+        yield return Fade(0f);
+    }
+
+    // ============================================================
+    // HELPERS
+    // ============================================================
+    private void GoTo(Vector3 position)
+    {
+        if (!_agent.isOnNavMesh)
+            return;
+        if (NavMesh.SamplePosition(position, out NavMeshHit hit, 2f, NavMesh.AllAreas))
+            position = hit.position;
+        if (!_agent.hasPath || (_agent.destination - position).sqrMagnitude > 0.04f)
+            _agent.SetDestination(position);
+    }
+
+    private bool Arrived()
+    {
+        return !_agent.pathPending && _agent.remainingDistance <= Mathf.Max(_agent.stoppingDistance, 0.35f);
+    }
+
+    private Vector3 NextPatrolPoint()
+    {
+        if (patrolPoints != null && patrolPoints.Length > 0)
+        {
+            Transform point = patrolPoints[_patrolIndex % patrolPoints.Length];
+            _patrolIndex++;
+            if (point != null)
+                return point.position;
+        }
+
+        // A random reachable spot around home.
+        var path = new NavMeshPath();
+        for (int i = 0; i < 20; i++)
+        {
+            Vector2 offset = Random.insideUnitCircle * patrolRadius;
+            Vector3 candidate = _home + new Vector3(offset.x, 0f, offset.y);
+            if (NavMesh.SamplePosition(candidate, out NavMeshHit hit, 2f, NavMesh.AllAreas) &&
+                FlatDistance(hit.position, transform.position) > 4f &&
+                _agent.CalculatePath(hit.position, path) && path.status == NavMeshPathStatus.PathComplete)
+                return hit.position;
+        }
+        return _home;
+    }
+
+    /// <summary>Where it stands to check a hiding spot: the spot's exit side.</summary>
+    private static Vector3 SpotCheckPosition(HidingSpot spot)
+    {
+        return spot.exitPoint != null ? spot.exitPoint.position : spot.transform.position;
+    }
+
+    private void BeginLookAround()
+    {
+        _agent.updateRotation = false;
+        _lookBaseYaw = transform.eulerAngles.y;
+    }
+
+    private void LookAround()
+    {
+        float yaw = _lookBaseYaw + Mathf.Sin(Time.time * 1.6f) * 60f;
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Euler(0f, yaw, 0f), turnSpeed * 0.5f * Time.deltaTime);
+    }
+
+    private void EndLookAround()
+    {
+        if (_agent != null)
+            _agent.updateRotation = true;
+    }
+
+    private void FaceTowards(Vector3 position)
+    {
+        Vector3 direction = position - transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude > 0.001f)
+        {
+            transform.rotation = Quaternion.LookRotation(direction);
+            _lookBaseYaw = transform.eulerAngles.y;
+        }
+    }
+
+    private IEnumerator Fade(float to)
+    {
+        float from = _fade, t = 0f;
+        while (t < caughtFadeTime)
+        {
+            t += Time.deltaTime;
+            _fade = Mathf.Lerp(from, to, t / caughtFadeTime);
+            yield return null;
+        }
+        _fade = to;
+    }
+
+    private static float FlatDistance(Vector3 a, Vector3 b)
+    {
+        a.y = 0f;
+        b.y = 0f;
+        return Vector3.Distance(a, b);
+    }
+
+    private void Log(string message)
+    {
+        if (logStateChanges)
+            Debug.Log($"[Stalker] {message}", this);
+    }
+
+    // ============================================================
+    // RUNTIME NAVMESH
+    // ============================================================
+    private void BuildRuntimeNavMesh()
+    {
+        if (_runtimeNavMesh.valid)
+            NavMesh.RemoveNavMeshData(_runtimeNavMesh);
+
+        // Bounds of everything solid in the scene.
+        var bounds = new Bounds(transform.position, Vector3.one);
+        foreach (Collider c in FindObjectsByType<Collider>(FindObjectsSortMode.None))
+            bounds.Encapsulate(c.bounds);
+        bounds.Expand(2f);
+
+        // Ignore the dog and every stalker (they move).
+        var markups = new List<NavMeshBuildMarkup>();
+        markups.Add(new NavMeshBuildMarkup { root = transform, overrideIgnore = true, ignoreFromBuild = true, applyToChildren = true });
+        if (target != null)
+            markups.Add(new NavMeshBuildMarkup { root = target.transform, overrideIgnore = true, ignoreFromBuild = true, applyToChildren = true });
+        foreach (Stalker other in FindObjectsByType<Stalker>(FindObjectsSortMode.None))
+            markups.Add(new NavMeshBuildMarkup { root = other.transform, overrideIgnore = true, ignoreFromBuild = true, applyToChildren = true });
+
+        var sources = new List<NavMeshBuildSource>();
+        NavMeshBuilder.CollectSources(bounds, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, markups, sources);
+
+        NavMeshBuildSettings settings = NavMesh.GetSettingsByID(_agent.agentTypeID);
+        settings.agentRadius = navMeshAgentRadius;
+        settings.agentClimb = navMeshStepHeight;
+        settings.agentHeight = 2f;
+        settings.agentSlope = 40f;
+
+        float started = Time.realtimeSinceStartup;
+        NavMeshData data = NavMeshBuilder.BuildNavMeshData(settings, sources, bounds, Vector3.zero, Quaternion.identity);
+        _runtimeNavMesh = NavMesh.AddNavMeshData(data);
+        Debug.Log($"[Stalker] Built a runtime NavMesh from {sources.Count} colliders in {(Time.realtimeSinceStartup - started) * 1000f:F0} ms.", this);
+    }
+
+    private void OnDestroy()
+    {
+        if (_runtimeNavMesh.valid)
+            NavMesh.RemoveNavMeshData(_runtimeNavMesh);
+    }
+
+    // ============================================================
+    // DEBUG DRAWING
+    // ============================================================
+    private void OnGUI()
+    {
+        if (_fade > 0f)
+        {
+            Color old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, _fade);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = old;
+        }
+
+        if (!showDebugState || Camera.main == null)
+            return;
+
+        Vector3 screen = Camera.main.WorldToScreenPoint(transform.position + Vector3.up * 2.4f);
+        if (screen.z <= 0f)
+            return;
+
+        string text = CurrentState.ToString().ToUpper();
+        if (CurrentState != State.Chase && _awareness > 0.01f)
+            text += $" ({_awareness * 100f:F0}%)";
+
+        var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+        style.normal.textColor = CurrentState == State.Chase ? Color.red : CurrentState == State.Patrol ? Color.white : Color.yellow;
+        GUI.Label(new Rect(screen.x - 80f, Screen.height - screen.y - 12f, 160f, 24f), text, style);
+    }
+
+    private void OnDrawGizmosSelected()
+    {
+        Vector3 eye = transform.position + Vector3.up * eyeHeight;
+        Gizmos.color = new Color(1f, 0.2f, 0.2f, 0.8f);
+        Vector3 left = Quaternion.Euler(0f, -viewAngle * 0.5f, 0f) * transform.forward * viewDistance;
+        Vector3 right = Quaternion.Euler(0f, viewAngle * 0.5f, 0f) * transform.forward * viewDistance;
+        Gizmos.DrawLine(eye, eye + left);
+        Gizmos.DrawLine(eye, eye + right);
+        Gizmos.DrawWireSphere(transform.position, closeSenseRadius);
+
+        Gizmos.color = new Color(1f, 0.8f, 0.2f, 0.5f);
+        Gizmos.DrawWireSphere(transform.position, hearRunRadius);
+
+        if (Application.isPlaying)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawSphere(LastKnownPosition + Vector3.up * 0.1f, 0.25f);
+        }
+    }
+}

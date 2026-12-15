@@ -2553,7 +2553,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &117972064
 Transform:
   m_ObjectHideFlags: 0
@@ -4094,6 +4094,8 @@ GameObject:
   - component: {fileID: 145697459}
   - component: {fileID: 145697458}
   - component: {fileID: 145697457}
+  - component: {fileID: 145697465}
+  - component: {fileID: 145697464}
   m_Layer: 0
   m_Name: Dog
   m_TagString: Untagged
@@ -4305,6 +4307,61 @@ Transform:
   - {fileID: 1791283272}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &145697464
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 145697456}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 778bdbb82afd2e14f90e8bbaff670fc8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThreatFeedback
+  showChaseVignette: 1
+  chaseColor: {r: 0, g: 0, b: 0, a: 1}
+  chaseAlphaFar: 0.3
+  chaseAlphaNear: 0.7
+  nearFarDistance: {x: 4, y: 18}
+  pulseRate: {x: 1, y: 2.6}
+  fadeInOut: {x: 0.3, y: 1.2}
+  showSearchTint: 1
+  searchColor: {r: 0.6, g: 0.42, b: 0.1, a: 1}
+  searchAlpha: 0.14
+  showInstinct: 1
+  instinctDuration: 2.5
+  instinctColor: {r: 0.50319594, g: 0.7882353, b: 0.1843137, a: 1}
+  markerSize: 46
+  instinctFlash: 1
+  chaseLoop: {fileID: 8300000, guid: b5b7fe70983984c4f939feb03e4f456c, type: 3}
+  chaseVolume: 0.8
+  instinctSound: {fileID: 8300000, guid: eea97c6eefa109d41839d404716eb52c, type: 3}
+  instinctVolume: 0.8
+--- !u!114 &145697465
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 145697456}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5f5deb648f2084d4cba358a692fbdd94, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DogBark
+  barkKey: 323
+  cooldown: 2
+  canBarkWhileHidden: 0
+  hearingRange: 20
+  barkClip: {fileID: 8300000, guid: 548c41a884155c147ae1cece45e642fb, type: 3}
+  volume: 0.9
+  pitchRange: {x: 0.92, y: 1.08}
+  spatialBlend: 0.3
+  barkAnimation: 0
+  attackType: 1
+  stopToBark: 1
+  animationSpeed: 1.5
 --- !u!1 &146241013
 GameObject:
   m_ObjectHideFlags: 0
@@ -18953,7 +19010,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &618074731
 Transform:
   m_ObjectHideFlags: 0
@@ -25671,7 +25728,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &859840253
 Transform:
   m_ObjectHideFlags: 0
@@ -27887,7 +27944,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &910442328
 Transform:
   m_ObjectHideFlags: 0
@@ -32573,7 +32630,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1071063060
 Transform:
   m_ObjectHideFlags: 0
@@ -35571,7 +35628,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1188086479
 Transform:
   m_ObjectHideFlags: 0
@@ -38045,7 +38102,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1255011565
 Transform:
   m_ObjectHideFlags: 0
@@ -64806,7 +64863,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2078014250
 Transform:
   m_ObjectHideFlags: 0
@@ -65480,6 +65537,63 @@ SkinnedMeshRenderer:
     m_Center: {x: 0, y: -0.09296466, z: 0.3627133}
     m_Extent: {x: 0.22097525, y: 0.32914808, z: 0.47807726}
   m_DirtyAABB: 0
+--- !u!1001 &2110538261
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 66
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 29.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: -0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3730120522352770162, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6612075434809998201, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
+      propertyPath: m_Name
+      value: Stalker
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: d5cf328979c50ec46bea5dc98811aaf1, type: 3}
 --- !u!1 &2111099978
 GameObject:
   m_ObjectHideFlags: 0
@@ -66193,3 +66307,4 @@ SceneRoots:
   - {fileID: 1814358425}
   - {fileID: 145697463}
   - {fileID: 221910434}
+  - {fileID: 2110538261}

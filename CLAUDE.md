@@ -114,6 +114,34 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (0.35 x 0.7 m): between backyards, and middle backyard -> alley (other backyards have open gates).
   Materials in `Assets/Greybox/Neighborhood/`.
 
+### Stalker.cs + Editor/StalkerSetup.cs  (prototype enemy)
+- NavMeshAgent AI: Patrol -> Investigate (hears running 9 m / walking 2.5 m) -> Chase (sees 14 m / 110 deg; keeps tracking
+  2.5 s after losing sight) -> Search (checks nearest hiding spots, 40% find chance) -> Caught (pulls the dog out with
+  `DogHiding.ForceExit()`, Die, fade, Respawn, stalker returns home, 4 s grace). Saw the dog hide (0.6 s window) =
+  goes straight to that spot. Saw it escape = goes around if possible. Chase 4 m/s vs dog run 4.5.
+- Builds a runtime NavMesh from colliders if none exists (radius 0.4 keeps escape gaps blocked, step 0.3 keeps it off
+  tables/cars). The prefab's NavMeshAgent is saved disabled on purpose (enabled once a NavMesh exists).
+- **Tools > Stalker > Add To Open Scene** places the prefab (`Assets/Enemies/Stalker/`); both greybox scenes have one
+  (rebuilding a greybox removes it). Notes: `Docs/StalkerEnemy.md`.
+
+### DogBark.cs + ThreatFeedback.cs  (prototype, only on the Dog in Neighborhood_Greybox)
+- **Left mouse** = bark (2 s cooldown, not while hidden/escaping unless `canBarkWhileHidden`). Static event
+  `DogBark.OnBark(position, range)`, range 20 m through walls. Sound `Assets/Audio/bark.wav` (generated at runtime if
+  `barkClip` is empty).
+- Bark animation (`barkAnimation`): Attack (default: dog stops via `DogController.ExternalMovementLock`, AttackReady_b +
+  AttackType_int 1 = bite at 1.5x; the sound/noise fire when the bite starts, ~0.5 s after the click; ~1.7 s total),
+  StandingBark (the pack's own bark, 2.9 s) or None. The animator only enters attacks below Movement_f 0.25.
+- Stalker hears barks in range: raises `OnHeardBark`, hurries (3 m/s) to the bark, then searches there (lure, like a
+  flare). Ignored while it is still on the dog's trail in a chase. A bark from a hiding spot gives the spot away.
+- ThreatFeedback: red pulsing vignette while any stalker chases (stronger/faster when close, fades out when the chase
+  ends), faint amber while it investigates/searches, and "instinct" (soft flash + marker over the stalker, clamped to
+  the screen edge) when a stalker hears the bark. Drawn with OnGUI at GUI.depth 10 (under the other fades).
+  Sounds: `chaseLoop` (`enemy.wav`, loops during a chase, fades with the red) and `instinctSound` (`instinct.wav`).
+- `POLYGON_DogAnimationController` on the Dog overwrites AttackReady_b/AttackType_int/Movement_f every frame and breaks
+  the bark - keep it out of the scenes.
+- Not on the Dog in MainGameScene / School_Greybox; rebuilding the neighborhood copies the Dog from the open scene,
+  so re-add them after a rebuild.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
