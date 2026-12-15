@@ -153,6 +153,18 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   `ExternalBlockRunning`. One particle system + material per scent color (boosted against the desaturation).
 - Notes and tuning ideas: `Docs/SmellMechanic.md`.
 
+### DogDrag.cs + Draggable.cs + Editor/WoundedSoldierSetup.cs  (prototype, only in Neighborhood_Greybox)
+- **E** near a Draggable's collar: the dog bites it and drags it walking backward (walk clip reversed through
+  `LocomotionSpeed_f` in `Assets/DogAnimation/Animation_Dog_Game.controller`, a copy of the Synty controller).
+  Neck bent down in code (`headDownAngle`; the pack's head layer bends the whole body, don't use it), mouth open via
+  the pack's additive layer. E again lets go. 55% speed, no run/jump/hide/escape. Slope tilt ignores the body.
+- In Neighborhood_Greybox all other systems are off for this test (DogHiding/DogEscape/DogBark/ThreatFeedback/DogSmell
+  disabled on the Dog, Stalker and ScentTrail_Owner inactive) - re-enable them to combine.
+- Hooks: `DogController.ExternalReverseFacing` / `TravelForward` / `ExternalBlockJump` / `ScriptedMoveInput`,
+  `ThirdPersonCamera.TargetYawOffset` (180 while dragging) and `IgnoreCollisionsWith`.
+- Placeholder soldier: block ragdoll (torso/hips/legs joints), Tools > Wounded Soldier. Notes: `Docs/SoldierDrag.md`.
+- The neighborhood Dog wears the war/medic vest (`SK_Chr_Attach_Vest_War_Labrador_01` on).
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.

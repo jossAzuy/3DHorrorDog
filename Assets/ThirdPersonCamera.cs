@@ -275,7 +275,7 @@ public class ThirdPersonCamera : MonoBehaviour
         UpdatePanBank(dt);
 
         // --- Smooth follow ---
-        Vector3 dogForward = Vector3.ProjectOnPlane(target.forward, Vector3.up).normalized;
+        Vector3 dogForward = Quaternion.Euler(0f, TargetYaw, 0f) * Vector3.forward;
         Vector3 desiredPivot = target.position + pivotOffset + dogForward * (idleLookAhead * _idleBlend);
         // Horizontal and vertical are smoothed separately: steps and jumps stay soft,
         // while sideways the camera can stay locked to the dog so turning doesn't wobble.
@@ -369,13 +369,24 @@ public class ThirdPersonCamera : MonoBehaviour
     /// <summary>True while the camera is swinging back behind the dog.</summary>
     public bool IsRecentering => _recentering;
 
+    /// <summary>
+    /// Added to the dog's yaw wherever the camera means "behind the dog" (recenter, snap, look-ahead).
+    /// 180 = the dog walks backward (e.g. dragging): "behind" is then in front of its face.
+    /// </summary>
+    public float TargetYawOffset { get; set; }
+
+    private float TargetYaw => target.eulerAngles.y + TargetYawOffset;
+
+    /// <summary>Colliders under this object don't push the camera in (e.g. a body the dog drags).</summary>
+    public Transform IgnoreCollisionsWith { get; set; }
+
     /// <summary>Swings the camera behind the dog at Recenter Speed (follows the dog if it turns meanwhile).</summary>
     public void RecenterBehindTarget()
     {
         if (target != null)
         {
             _recentering = true;
-            _recenterStartAngle = Mathf.Max(1f, Mathf.Abs(Mathf.DeltaAngle(_targetYaw, target.eulerAngles.y)));
+            _recenterStartAngle = Mathf.Max(1f, Mathf.Abs(Mathf.DeltaAngle(_targetYaw, TargetYaw)));
             _lookCount = 0; // drop leftover mouse movement from before the swing
         }
     }
@@ -396,7 +407,7 @@ public class ThirdPersonCamera : MonoBehaviour
         if (target == null)
             return;
 
-        _targetYaw = _currentYaw = target.eulerAngles.y;
+        _targetYaw = _currentYaw = TargetYaw;
         _targetPitch = _currentPitch = Mathf.Clamp(startPitch, minPitch, maxPitch);
 
         distance = Mathf.Clamp(distance, minDistance, maxDistance);
@@ -470,7 +481,7 @@ public class ThirdPersonCamera : MonoBehaviour
         if (!_recentering || target == null)
             return;
 
-        float dogYaw = target.eulerAngles.y;
+        float dogYaw = TargetYaw;
         float delta = Mathf.DeltaAngle(_targetYaw, dogYaw);
 
         // 0 at the start of the swing, 1 at the end.
@@ -631,6 +642,8 @@ public class ThirdPersonCamera : MonoBehaviour
 
             // Ignore the dog itself (body collider, CharacterController, child props...)
             if (hit.transform == target || hit.transform.IsChildOf(target))
+                continue;
+            if (IgnoreCollisionsWith != null && hit.transform.IsChildOf(IgnoreCollisionsWith))
                 continue;
 
             if (hit.distance < closest)

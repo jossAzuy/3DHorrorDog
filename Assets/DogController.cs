@@ -203,6 +203,24 @@ public class DogController : MonoBehaviour
     /// <summary>Other scripts can stop the dog from running (it walks instead). Reset on Respawn.</summary>
     public bool ExternalBlockRunning { get; set; }
 
+    /// <summary>Other scripts can stop the dog from jumping (e.g. while it drags something). Reset on Respawn.</summary>
+    public bool ExternalBlockJump { get; set; }
+
+    /// <summary>
+    /// The dog walks backward: it faces away from where it moves (e.g. dragging something with its mouth).
+    /// Steering, recentering and the camera use the direction of travel. Reset on Respawn.
+    /// </summary>
+    public bool ExternalReverseFacing { get; set; }
+
+    /// <summary>
+    /// Scripted movement (cutscenes, tests): a world-space direction, length up to 1. While it's not zero it
+    /// replaces the keyboard input.
+    /// </summary>
+    public Vector3 ScriptedMoveInput { get; set; }
+
+    /// <summary>The direction the dog travels when it moves: its forward, or its back when walking backward.</summary>
+    public Vector3 TravelForward => ExternalReverseFacing ? -transform.forward : transform.forward;
+
     public event System.Action OnJump;
     public event System.Action OnLand;
 
@@ -311,7 +329,9 @@ public class DogController : MonoBehaviour
 
         UpdateGrounding();
 
-        Vector3 wishDir = _isDead ? Vector3.zero : ReadMoveDirection();
+        Vector3 wishDir = _isDead ? Vector3.zero
+            : ScriptedMoveInput.sqrMagnitude > 0.0001f ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(ScriptedMoveInput, Vector3.up), 1f)
+            : ReadMoveDirection();
 
         if (!_isDead)
         {
@@ -371,7 +391,7 @@ public class DogController : MonoBehaviour
         // behind the dog and keep walking the way the dog already faces.
         if (recenterCameraOnStart && cameraRig != null)
         {
-            Vector3 dogForward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            Vector3 dogForward = Vector3.ProjectOnPlane(TravelForward, Vector3.up).normalized;
             // On every fresh press of W, even if the dog is still slowing down from the last walk.
             // (Not while W stays held: then the mouse is steering, and the dog follows it.)
             bool forwardHeld = v > 0.1f;
@@ -516,6 +536,8 @@ public class DogController : MonoBehaviour
         Vector3 face = wishDir.sqrMagnitude > 0.0001f ? wishDir : _faceDirection;
         if (face.sqrMagnitude < 0.0001f)
             return;
+        if (ExternalReverseFacing)
+            face = -face; // walking backward: the dog's back points where it goes
 
         float control = _isGrounded ? 1f : airControl;
         Quaternion targetRotation = Quaternion.LookRotation(face, Vector3.up);
@@ -534,7 +556,7 @@ public class DogController : MonoBehaviour
         // frozen (idle animation while its body rotates), especially if the camera keeps moving.
         if (wishDir.sqrMagnitude > 0.0001f)
         {
-            float facing = Vector3.Dot(transform.forward, wishDir.normalized);
+            float facing = Vector3.Dot(TravelForward, wishDir.normalized);
             float facingFactor = Mathf.Clamp01((facing + 0.2f) / 1.2f);
             targetSpeed *= Mathf.Lerp(minSpeedWhileTurning, 1f, facingFactor);
         }
@@ -549,7 +571,7 @@ public class DogController : MonoBehaviour
     {
         bool canJump = canMove && Time.time - _lastGroundedTime <= coyoteTime && _verticalVelocity <= 0f;
 
-        if (canJump && Input.GetKeyDown(jumpKey))
+        if (canJump && !ExternalBlockJump && Input.GetKeyDown(jumpKey))
         {
             _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             _lastGroundedTime = -999f; // consume coyote time
@@ -594,7 +616,7 @@ public class DogController : MonoBehaviour
             }
         }
 
-        Vector3 velocity = transform.forward * horizontalSpeed;
+        Vector3 velocity = TravelForward * horizontalSpeed;
         velocity.y = _verticalVelocity;
 
         // Slide down slopes that are too steep to stand on.
@@ -659,7 +681,7 @@ public class DogController : MonoBehaviour
 
         float radius = controller.radius * 0.9f;
         Vector3 origin = transform.TransformPoint(controller.center);
-        Vector3 direction = transform.forward;
+        Vector3 direction = TravelForward;
         float distance = controller.radius - radius + controller.skinWidth + 0.08f;
         float feetY = origin.y - controller.height * 0.5f;
 
@@ -830,7 +852,7 @@ public class DogController : MonoBehaviour
         int turnAngle = 0;
         if (useTurnInPlaceAnimations && _isGrounded && _currentSpeed < 0.3f && wishDir.sqrMagnitude > 0.04f)
         {
-            float angle = Vector3.SignedAngle(transform.forward, wishDir, Vector3.up);
+            float angle = Vector3.SignedAngle(TravelForward, wishDir, Vector3.up);
             if (Mathf.Abs(angle) > 135f) turnAngle = 180;
             else if (angle > 45f) turnAngle = 90;
             else if (angle < -45f) turnAngle = -90;
@@ -903,6 +925,8 @@ public class DogController : MonoBehaviour
         ExternalMovementLock = false;
         ExternalSpeedMultiplier = 1f;
         ExternalBlockRunning = false;
+        ExternalBlockJump = false;
+        ExternalReverseFacing = false;
 
         if (animator != null)
         {

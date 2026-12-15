@@ -42,6 +42,9 @@ public class DogSlopeAlignment : MonoBehaviour
 
     public LayerMask groundMask = ~0;
 
+    /// <summary>Colliders under this object are not ground (e.g. a body the dog drags).</summary>
+    public Transform IgnoreGroundUnder { get; set; }
+
     // ============================================================
     // TILT
     // ============================================================
@@ -252,6 +255,8 @@ public class DogSlopeAlignment : MonoBehaviour
             RaycastHit hit = _hits[i];
 
             if (hit.transform == transform || hit.transform.IsChildOf(transform))
+                continue;
+            if (IgnoreGroundUnder != null && hit.transform.IsChildOf(IgnoreGroundUnder))
                 continue;
 
             if (hit.distance < best)
