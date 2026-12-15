@@ -2,7 +2,7 @@
 
 Third-person horror game (PSX look) in **Unity 6**: you play a dog searching for its owner,
 starting in a neighborhood and going down into an abandoned metro. Planned demo mechanics:
-smell (tracking), hearing (detect threats), bark (distract / gives you away); later digging and camouflage.
+smell (tracking, prototype in), hearing (detect threats), bark (distract / gives you away); later digging and camouflage.
 
 Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement_f` 0/0.5/1 = idle/walk/run,
 `TurnAngle_int`, `Jump_tr`, `Sit_b`, `Sleep_b`, `ActionType_int` (4 = dig, 8 = pee, 9 = poop, 10 = shake),
@@ -143,6 +143,15 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   the bark - keep it out of the scenes.
 - Not on the Dog in MainGameScene / School_Greybox; rebuilding the neighborhood copies the Dog from the open scene,
   so re-add them after a rebuild.
+
+### DogSmell.cs + ScentTrail.cs  (prototype, only in Neighborhood_Greybox)
+- Hold **right mouse** to sniff: smell vision (runtime URP Volume: desaturate, darken, vignette), slower walk, no run.
+- `ScentTrail`: children = points in order, last = source. Wisps along the trail within 16 m drift toward the source,
+  plume at the source (45 m), "Found: <name>" within 1.5 m (`OnAnyFound`). Test trail `Smell/ScentTrail_Owner` ->
+  `Owner_Scarf` in the alley.
+- Enemy scent: Stalker positions of the last 25 s as red wisps. Hooks used: `DogController.ExternalSpeedMultiplier`,
+  `ExternalBlockRunning`. One particle system + material per scent color (boosted against the desaturation).
+- Notes and tuning ideas: `Docs/SmellMechanic.md`.
 
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
