@@ -52,6 +52,8 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 
 ### DogController.cs
 - CharacterController movement, gravity, jump with coyote time, slide on slopes steeper than Slope Limit, pushes Rigidbodies, `AddImpulse` knockback, `Die` / `Respawn` / `Teleport`.
+- Step edges (curbs) are not steep slopes: when the ground sphere cast hits an edge with a steep normal, `IsStepEdge` raycasts
+  just past it; a flat surface there = ground (before this fix the slide pushed the dog back off 0.12 m curbs).
 - Direction: camera-relative. **AD Input Mode**: Turn Camera (A/D rotate the camera, the dog follows) / Camera Relative / Disabled (user uses **Disabled**: mouse steers).
 - **S is disabled** (`enableBackwardInput = false`).
 - **Recenter on start**: on every fresh press of W, if the camera isn't behind the dog (Recenter Angle = 0 -> any angle), the camera swings behind the dog and the dog walks straight. The dog must **never turn its body to start walking** - the user explicitly wants camera repositioning instead of body rotation.

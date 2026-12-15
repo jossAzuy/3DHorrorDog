@@ -242,6 +242,7 @@ public class DogController : MonoBehaviour
     private Quaternion _spawnRotation;
 
     private readonly RaycastHit[] _groundHits = new RaycastHit[8];
+    private readonly RaycastHit[] _edgeHits = new RaycastHit[8];
 
     // ============================================================
     // SETUP
@@ -427,6 +428,7 @@ public class DogController : MonoBehaviour
 
         bool hitGround = false;
         float closest = float.MaxValue;
+        Vector3 closestPoint = Vector3.zero;
         _groundNormal = Vector3.up;
 
         for (int i = 0; i < count; i++)
@@ -439,9 +441,18 @@ public class DogController : MonoBehaviour
             if (hit.distance < closest)
             {
                 closest = hit.distance;
+                closestPoint = hit.point;
                 _groundNormal = hit.normal;
                 hitGround = true;
             }
+        }
+
+        // A sphere touching the corner of a step (e.g. a curb) gets a tilted normal, which looks like a steep
+        // slope and would make the dog slide back off the step. Check the surface itself before calling it steep.
+        if (hitGround && Vector3.Angle(_groundNormal, Vector3.up) > controller.slopeLimit
+            && IsStepEdge(closestPoint, _groundNormal, out Vector3 surfaceNormal))
+        {
+            _groundNormal = surfaceNormal;
         }
 
         _onSteepSlope = hitGround && Vector3.Angle(_groundNormal, Vector3.up) > controller.slopeLimit;
@@ -452,6 +463,42 @@ public class DogController : MonoBehaviour
 
         if (_isGrounded && !_wasGrounded)
             OnLand?.Invoke();
+    }
+
+    /// <summary>
+    /// True if a tilted ground contact is really the edge of a walkable step: just past the edge
+    /// (away from the dog) the surface underneath is flat enough to stand on.
+    /// </summary>
+    private bool IsStepEdge(Vector3 point, Vector3 normal, out Vector3 surfaceNormal)
+    {
+        surfaceNormal = normal;
+
+        Vector3 away = Vector3.ProjectOnPlane(-normal, Vector3.up);
+        if (away.sqrMagnitude < 0.0001f)
+            return false;
+
+        const float probeHeight = 0.1f;
+        Vector3 origin = point + away.normalized * 0.03f + Vector3.up * probeHeight;
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, _edgeHits, probeHeight + 0.05f,
+                                            groundMask, QueryTriggerInteraction.Ignore);
+
+        float closest = float.MaxValue;
+        bool found = false;
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = _edgeHits[i];
+            if (hit.collider == controller || hit.transform.IsChildOf(transform))
+                continue;
+
+            if (hit.distance < closest)
+            {
+                closest = hit.distance;
+                surfaceNormal = hit.normal;
+                found = true;
+            }
+        }
+
+        return found && Vector3.Angle(surfaceNormal, Vector3.up) <= controller.slopeLimit;
     }
 
     // ============================================================
