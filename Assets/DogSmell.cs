@@ -297,7 +297,9 @@ public class DogSmell : MonoBehaviour
 
         IsSniffing = value;
 
-        if (_dog != null)
+        // DogVision's focus (if active) holds the dog still; it gives the speed back when it ends.
+        var vision = GetComponent<DogVision>();
+        if (_dog != null && (vision == null || !vision.IsFocusing))
         {
             _dog.ExternalSpeedMultiplier = value ? sniffSpeedMultiplier : 1f;
             _dog.ExternalBlockRunning = value && noRunWhileSniffing;

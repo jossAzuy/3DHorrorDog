@@ -153,6 +153,13 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   `ExternalBlockRunning`. One particle system + material per scent color (boosted against the desaturation).
 - Notes and tuning ideas: `Docs/SmellMechanic.md`.
 
+### DogVision.cs + MotionTarget.cs  (prototype, only in Neighborhood_Greybox)
+- Always on: dog colors (URP ChannelMixer, red/green -> yellow/brown), distance blur (Gaussian DoF 12-35 m), motion
+  glow: moving `MotionTarget`s in view within 25 m get an additive "MotionShell" copy of their meshes; still = fades.
+  Stalkers get a MotionTarget at runtime.
+- **Hold V** = focus: dog stands still, +0.8 exposure, blur pushed to 35 m, notices 0.05 m/s movement up to 45 m.
+- Runtime volumes: DogEyes (priority 90), DogFocus (95); smell is 100. Notes: `Docs/VisionMechanic.md`.
+
 ### On hold
 - Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
 - Reversed walk animation for walking backwards.
