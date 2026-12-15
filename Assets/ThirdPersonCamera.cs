@@ -276,7 +276,7 @@ public class ThirdPersonCamera : MonoBehaviour
 
         // --- Smooth follow ---
         Vector3 dogForward = Quaternion.Euler(0f, TargetYaw, 0f) * Vector3.forward;
-        Vector3 desiredPivot = target.position + pivotOffset + dogForward * (idleLookAhead * _idleBlend);
+        Vector3 desiredPivot = target.position + PivotOffset + dogForward * (idleLookAhead * _idleBlend);
         // Horizontal and vertical are smoothed separately: steps and jumps stay soft,
         // while sideways the camera can stay locked to the dog so turning doesn't wobble.
         Vector3 flatPivot = new Vector3(_pivot.x, 0f, _pivot.z);
@@ -380,6 +380,11 @@ public class ThirdPersonCamera : MonoBehaviour
     /// <summary>Colliders under this object don't push the camera in (e.g. a body the dog drags).</summary>
     public Transform IgnoreCollisionsWith { get; set; }
 
+    /// <summary>Extra height added to the pivot (e.g. negative while the dog crouches). Set it smoothly.</summary>
+    public float PivotHeightOffset { get; set; }
+
+    private Vector3 PivotOffset => pivotOffset + Vector3.up * PivotHeightOffset;
+
     /// <summary>Swings the camera behind the dog at Recenter Speed (follows the dog if it turns meanwhile).</summary>
     public void RecenterBehindTarget()
     {
@@ -413,7 +418,7 @@ public class ThirdPersonCamera : MonoBehaviour
         distance = Mathf.Clamp(distance, minDistance, maxDistance);
         _zoomDistance = _actualDistance = distance;
 
-        _pivot = target.position + pivotOffset;
+        _pivot = target.position + PivotOffset;
         _pivotVelocity = Vector3.zero;
         _pivotVelocityY = 0f;
 

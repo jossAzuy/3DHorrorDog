@@ -193,6 +193,7 @@ public class Stalker : MonoBehaviour
     private NavMeshAgent _agent;
     private DogHiding _hiding;
     private DogEscape _escape;
+    private DogCrouch _crouch;
 
     private Vector3 _home;
     private Quaternion _homeRotation;
@@ -228,6 +229,7 @@ public class Stalker : MonoBehaviour
         {
             _hiding = target.GetComponent<DogHiding>();
             _escape = target.GetComponent<DogEscape>();
+            _crouch = target.GetComponent<DogCrouch>();
         }
 
         _home = transform.position;
@@ -334,7 +336,8 @@ public class Stalker : MonoBehaviour
 
         float flat = FlatDistance(transform.position, target.transform.position);
         bool moving = target.CurrentSpeed > 0.1f;
-        if ((target.IsRunning && moving && flat <= hearRunRadius) || (moving && flat <= hearWalkRadius))
+        float noise = _crouch != null && _crouch.enabled ? _crouch.NoiseMultiplier : 1f; // crouching = quieter steps
+        if ((target.IsRunning && moving && flat <= hearRunRadius) || (moving && flat <= hearWalkRadius * noise))
             EnterInvestigate(target.transform.position, searchSpeed, false);
     }
 
@@ -346,7 +349,8 @@ public class Stalker : MonoBehaviour
 
         if (flat > closeSenseRadius)
         {
-            if (distance > viewDistance)
+            float visibility = _crouch != null && _crouch.enabled ? _crouch.VisibilityMultiplier : 1f; // crouching = harder to spot
+            if (distance > viewDistance * visibility)
                 return false;
             Vector3 flatDir = new Vector3(toDog.x, 0f, toDog.z);
             if (Vector3.Angle(transform.forward, flatDir) > viewAngle * 0.5f)

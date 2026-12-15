@@ -97,6 +97,7 @@ public class DogDrag : MonoBehaviour
     private bool _hasSpeedParam;
     private bool _warnedSpeedParam;
 
+    private bool _wroteSpeed;
     private static readonly int LocomotionSpeedHash = Animator.StringToHash("LocomotionSpeed_f");
     private static readonly int MouthOpenHash = Animator.StringToHash("Advanced_Mouth_Open_f");
 
@@ -379,8 +380,12 @@ public class DogDrag : MonoBehaviour
 
         _poseBlend = Mathf.MoveTowards(_poseBlend, IsDragging ? 1f : 0f, dt / 0.25f);
 
-        if (_hasSpeedParam)
+        // Only while dragging (and once when letting go), so other scripts (crawl) can slow the walk too.
+        if (_hasSpeedParam && (IsDragging || _wroteSpeed))
+        {
             _animator.SetFloat(LocomotionSpeedHash, IsDragging && walkBackward ? -1f : 1f);
+            _wroteSpeed = IsDragging;
+        }
 
         // The pack's head layer bends the spine and legs too (the dog leaned forward): keep it off,
         // the neck is bent in LateUpdate instead.

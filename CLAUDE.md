@@ -170,6 +170,27 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Rotates the tail bones (`tail_C0_0..4_joint`) in LateUpdate. The pack's `Advanced_Tail` layer is NOT used: its
   "tail up" clip moves 63 other bones too (same problem as the head layer).
 
+### DogCrouch.cs  (prototype, on the Dog in Neighborhood_Greybox and CombatZone_Greybox; both set to Crawl for testing)
+- **C** toggles the low posture (`holdToCrouch` = hold instead; Left Ctrl is Sit). Two versions to compare, `mode`:
+  **Crouch** (walk x0.5, body -0.12 m, camera -0.2 m) and **Crawl** (belly ~5 cm off the ground: walk x0.3,
+  body -0.26 m, lower legs laid down, camera -0.32 m). Each has its own `Posture` block. No run/jump; ends on
+  sit/sleep/death/drag/hide/escape. Camera via `ThirdPersonCamera.PivotHeightOffset`.
+- No crouch/crawl clip in the pack: the pose is layered on the idle/walk animation in LateUpdate (execution order 50,
+  after slope tilt): hip lowered `bodyDrop`, legs re-solved with two-bone IK so the paws stay where the clip put them
+  (Crouch keeps the hock/wrist; Crawl puts it near the ground behind the paw at `lowerLegAngle`, then aims the lower
+  leg at the paw). Neck down / head back up, tail down. Tail wag is off while low.
+- Crawl uses `fullStride`: the slowed walk still plays the full walk gait (otherwise Movement_f blends toward idle and
+  the steps shrink to ~10 cm), with the clip slowed via `LocomotionSpeed_f` (`animationSpeed` 0.3). DogDrag now writes
+  `LocomotionSpeed_f` only while dragging, so both can use it.
+- Stealth: `NoiseMultiplier` scales the Stalker's walk-hearing radius (crouch 0.3 / crawl 0.15), `VisibilityMultiplier`
+  its view distance (0.6 / 0.35).
+- Speed/blocks go through `DogController.SetMoveModifier(owner, speed, blockRun, blockJump, fullStride)` /
+  `ClearMoveModifier`: modifiers combine (speeds multiply), unlike the single `ExternalSpeedMultiplier`.
+  `IsRunning` now means actually running.
+- **Pending (user feedback 2026-12-15):** Crawl is closer to what the user wants than Crouch, but its animation
+  looks very choppy (it's the walk clip slowed to 0.3 under a code pose). Future update: a real crawl clip, or
+  smoother procedural motion (body sway/bob, paws planted without sliding, less abrupt steps). Keep Crouch for now.
+
 ### DogDrag.cs + Draggable.cs + Editor/WoundedSoldierSetup.cs  (prototype, only in Neighborhood_Greybox)
 - **E** near a Draggable's collar: the dog bites it and drags it walking backward (walk clip reversed through
   `LocomotionSpeed_f` in `Assets/DogAnimation/Animation_Dog_Game.controller`, a copy of the Synty controller).
