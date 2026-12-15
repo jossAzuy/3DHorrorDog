@@ -4131,6 +4131,7 @@ GameObject:
   - component: {fileID: 145697467}
   - component: {fileID: 145697468}
   - component: {fileID: 145697469}
+  - component: {fileID: 145697470}
   m_Layer: 0
   m_Name: Dog
   m_TagString: Untagged
@@ -4527,6 +4528,29 @@ MonoBehaviour:
     cameraDrop: 0.32
     noiseMultiplier: 0.15
     visibilityMultiplier: 0.35
+  showDebugInfo: 0
+--- !u!114 &145697470
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 145697456}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3614ee56bb2ca0844911808e1a7b044c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DogPlayDead
+  playDeadKey: 103
+  getUpWithMoveInput: 1
+  minDuration: 1
+  getUpTime: 0.5
+  breathe: 1
+  breathDelay: 1.6
+  breathRate: 0.35
+  breathDepth: 0.012
+  breathVariation: 0.3
+  breathFadeIn: 1
   showDebugInfo: 0
 --- !u!1 &146241013
 GameObject:

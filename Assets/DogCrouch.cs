@@ -201,7 +201,7 @@ public class DogCrouch : MonoBehaviour
         else if (Input.GetKeyDown(crouchKey))
             _toggled = !_toggled;
 
-        bool blocked = (_dog != null && (_dog.IsDead || _dog.IsSitting || _dog.IsSleeping))
+        bool blocked = (_dog != null && (_dog.IsDead || _dog.IsPlayingDead || _dog.IsSitting || _dog.IsSleeping))
                        || (_drag != null && _drag.IsDragging)
                        || (_hiding != null && (_hiding.IsHidden || _hiding.IsTransitioning))
                        || (_escape != null && _escape.IsEscaping);

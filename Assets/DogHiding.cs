@@ -179,7 +179,7 @@ public class DogHiding : MonoBehaviour
         if (dog == null)
             return true;
 
-        return dog.enabled && !dog.IsDead && dog.IsGrounded;
+        return dog.enabled && !dog.IsDead && !dog.IsPlayingDead && dog.IsGrounded;
     }
 
     private HidingSpot FindNearestSpot()

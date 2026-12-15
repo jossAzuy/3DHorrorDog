@@ -144,7 +144,7 @@ public class DogTailWag : MonoBehaviour
 
         if (_dog != null)
         {
-            if (_dog.IsDead || _dog.IsSleeping || !_dog.IsGrounded || _dog.CurrentSpeed > 0.05f)
+            if (_dog.IsDead || _dog.IsPlayingDead || _dog.IsSleeping || !_dog.IsGrounded || _dog.CurrentSpeed > 0.05f)
                 return false;
             if (_dog.IsSitting && !wagWhileSitting)
                 return false;

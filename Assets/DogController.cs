@@ -217,6 +217,10 @@ public class DogController : MonoBehaviour
     /// <summary>Other scripts can hold the dog in place (e.g. while it barks). Cleared on Respawn.</summary>
     public bool ExternalMovementLock { get; set; }
 
+    /// <summary>Faking death (set by DogPlayDead): no moving, jumping, sitting, actions or blinking.
+    /// Not the same as IsDead: enemies should read it to decide whether they are fooled.</summary>
+    public bool IsPlayingDead { get; set; }
+
     /// <summary>Other scripts can slow the dog (e.g. while it sniffs). 1 = normal. Reset on Respawn.</summary>
     public float ExternalSpeedMultiplier { get; set; } = 1f;
 
@@ -418,13 +422,13 @@ public class DogController : MonoBehaviour
             : ScriptedMoveInput.sqrMagnitude > 0.0001f ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(ScriptedMoveInput, Vector3.up), 1f)
             : ReadMoveDirection();
 
-        if (!_isDead)
+        if (!_isDead && !IsPlayingDead)
         {
             HandleSitAndSleep(wishDir);
             HandleActions();
         }
 
-        bool canMove = !_isDead && !_isSitting && !_isSleeping && !_movementLocked && !ExternalMovementLock;
+        bool canMove = !_isDead && !IsPlayingDead && !_isSitting && !_isSleeping && !_movementLocked && !ExternalMovementLock;
         if (!canMove)
         {
             wishDir = Vector3.zero;
@@ -1077,7 +1081,7 @@ public class DogController : MonoBehaviour
         }
         animator.SetInteger(TurnAngleHash, turnAngle);
 
-        if (!_isDead && !_isSleeping)
+        if (!_isDead && !_isSleeping && !IsPlayingDead)
             animator.SetTrigger(BlinkHash);
     }
 
@@ -1137,6 +1141,7 @@ public class DogController : MonoBehaviour
         }
 
         _isDead = false;
+        IsPlayingDead = false;
         _isSitting = false;
         _isSleeping = false;
         _movementLocked = false;

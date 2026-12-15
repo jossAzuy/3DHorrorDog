@@ -217,7 +217,7 @@ public class DogDrag : MonoBehaviour
 
     private Draggable FindNearby()
     {
-        if (_dog.IsDead)
+        if (_dog.IsDead || _dog.IsPlayingDead)
             return null;
 
         Draggable best = null;
