@@ -183,6 +183,5 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   objective line at the top of the screen. Notes: `Docs/CombatZone.md`.
 
 ### On hold
-- Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
-- Reversed walk animation for walking backwards.
+- Dog vision (DogVision / MotionTarget: motion glow, focus): parked as draft PR #10 (branch `feature/dog-vision`, notes in its `Docs/VisionMechanic.md`). It conflicts with main (DogController changed a lot since: drag hooks, jump sync): rebase it onto main and resolve the DogController conflicts before reviving it.
 - Option: A/D only orbit the camera while the dog stands still.
