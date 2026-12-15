@@ -117,6 +117,25 @@ public class DogController : MonoBehaviour
     [Tooltip("Seconds after leaving a ledge during which jump still works.")]
     public float coyoteTime = 0.12f;
 
+    [Header("JUMP & FALL ANIMATION")]
+    [Tooltip("Match the jump clip to the physics jump: it starts at the clip's takeoff (no crouch), the in-air part " +
+             "lasts exactly as long as the dog is in the air, and the touchdown plays when the dog really lands. " +
+             "Off = the old behavior (Jump_tr trigger, clip plays at its own pace).")]
+    public bool syncJumpAnimation = true;
+
+    [Tooltip("Standing jump clip: seconds where the paws leave the ground (x) and touch down again (y).")]
+    public Vector2 standingJumpAirborne = new Vector2(0.38f, 1.05f);
+
+    [Tooltip("Walking/running jump clips: seconds where the paws leave the ground (x) and touch down again (y).")]
+    public Vector2 movingJumpAirborne = new Vector2(0.42f, 0.9f);
+
+    [Tooltip("Seconds in the air (without jumping) before the falling pose starts. Small drops like curbs stay below it.")]
+    public float fallAnimationDelay = 0.15f;
+
+    [Tooltip("Falling uses the walking jump clip held at this second (legs tucked), then plays its landing on touchdown. " +
+             "The pack's own Falling/Landing clips aren't used: they expect vertical root motion and float/sink here.")]
+    public float fallPoseTime = 0.62f;
+
     public LayerMask groundMask = ~0;
 
     [Tooltip("Extra distance below the capsule that still counts as ground.")]
@@ -206,6 +225,9 @@ public class DogController : MonoBehaviour
     /// <summary>Other scripts can stop the dog from jumping (e.g. while it drags something). Reset on Respawn.</summary>
     public bool ExternalBlockJump { get; set; }
 
+    /// <summary>Jump next frame as if the jump key was pressed (same rules: grounded / coyote time, not blocked).</summary>
+    public void RequestJump() => _jumpRequested = true;
+
     /// <summary>
     /// The dog walks backward: it faces away from where it moves (e.g. dragging something with its mouth).
     /// Steering, recentering and the camera use the direction of travel. Reset on Respawn.
@@ -235,6 +257,19 @@ public class DogController : MonoBehaviour
     private static readonly int ActionHash = Animator.StringToHash("ActionType_int");
     private static readonly int DeathHash = Animator.StringToHash("Death_b");
     private static readonly int BlinkHash = Animator.StringToHash("Blink_tr");
+    private static readonly int GroundedHash = Animator.StringToHash("Grounded_b");
+    private static readonly int JumpSpeedHash = Animator.StringToHash("JumpSpeed_f");
+
+    // Jump / fall animation sync
+    private bool _jumpAnimActive;     // a synced jump clip is playing
+    private int _jumpStateHash;
+    private float _jumpLandTime;      // clip seconds of the touchdown
+    private float _jumpStartTime;     // Time.time of the jump
+    private float _jumpExpectedAir;   // physics seconds in the air on flat ground
+    private bool _fallAnimActive;     // in the Falling state, waiting to land
+    private float _airTime;           // seconds since the dog left the ground
+    private bool _hasGroundedParam, _hasJumpSpeedParam;
+    private bool _jumpRequested;
 
     private Vector3 _faceDirection; // where the dog should face this frame, even if it isn't moving
     private bool _forwardWasHeld;   // W held last frame (recenter only starts on a fresh press)
@@ -315,6 +350,13 @@ public class DogController : MonoBehaviour
 
         _spawnPosition = transform.position;
         _spawnRotation = transform.rotation;
+
+        if (animator != null)
+            foreach (AnimatorControllerParameter p in animator.parameters)
+            {
+                if (p.nameHash == GroundedHash) _hasGroundedParam = true;
+                if (p.nameHash == JumpSpeedHash) _hasJumpSpeedParam = true;
+            }
     }
 
     // ============================================================
@@ -352,6 +394,7 @@ public class DogController : MonoBehaviour
         Move(dt);
         _wallAhead = CheckWallAhead();
         UpdateAnimator(wishDir, dt);
+        UpdateAirAnimation(dt);
     }
 
     // ============================================================
@@ -571,12 +614,15 @@ public class DogController : MonoBehaviour
     {
         bool canJump = canMove && Time.time - _lastGroundedTime <= coyoteTime && _verticalVelocity <= 0f;
 
-        if (canJump && !ExternalBlockJump && Input.GetKeyDown(jumpKey))
+        bool wantsJump = Input.GetKeyDown(jumpKey) || _jumpRequested;
+        _jumpRequested = false;
+
+        if (canJump && !ExternalBlockJump && wantsJump)
         {
             _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             _lastGroundedTime = -999f; // consume coyote time
 
-            if (animator != null)
+            if (animator != null && !(syncJumpAnimation && PlaySyncedJump()))
                 animator.SetTrigger(JumpHash);
 
             OnJump?.Invoke();
@@ -587,6 +633,133 @@ public class DogController : MonoBehaviour
             _verticalVelocity = -2f; // keeps the controller glued to slopes and stairs
         else
             _verticalVelocity += gravity * dt;
+    }
+
+    // ============================================================
+    // JUMP & FALL ANIMATION
+    // ============================================================
+
+    /// <summary>
+    /// Starts the jump clip that fits the current speed at its takeoff frame and scales it so its in-air part lasts
+    /// as long as the physics jump. False if the animator has no such state (then the old trigger is used).
+    /// </summary>
+    private bool PlaySyncedJump()
+    {
+        float move = animator.GetFloat(MovementHash);
+        string state = move < 0.25f ? "Standing_Jump" : move < 0.75f ? "Walking_Jump" : "Running_Jump";
+        Vector2 airborne = move < 0.25f ? standingJumpAirborne : movingJumpAirborne;
+
+        int hash = Animator.StringToHash(animator.GetLayerName(0) + ".Jump." + state);
+        if (!animator.HasState(0, hash))
+            return false;
+
+        // Physics time in the air on flat ground: up and down again.
+        float airTime = 2f * _verticalVelocity / -gravity;
+        float clipAir = Mathf.Max(0.05f, airborne.y - airborne.x);
+        if (_hasJumpSpeedParam)
+            animator.SetFloat(JumpSpeedHash, Mathf.Clamp(clipAir / Mathf.Max(0.05f, airTime), 0.5f, 2.5f));
+        _jumpExpectedAir = airTime;
+
+        animator.CrossFadeInFixedTime(hash, 0.06f, 0, airborne.x);
+
+        _jumpAnimActive = true;
+        _jumpStateHash = hash;
+        _jumpLandTime = airborne.y;
+        _jumpStartTime = Time.time;
+        _fallAnimActive = false;
+        return true;
+    }
+
+    /// <summary>Clip seconds of the jump state if it's playing (or being blended in), else -1.</summary>
+    private float JumpClipTime()
+    {
+        AnimatorStateInfo info = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+        if (info.fullPathHash != _jumpStateHash)
+            return -1f;
+
+        AnimatorClipInfo[] clips = animator.IsInTransition(0) ? animator.GetNextAnimatorClipInfo(0) : animator.GetCurrentAnimatorClipInfo(0);
+        float length = clips.Length > 0 && clips[0].clip != null ? clips[0].clip.length : 1f;
+        return info.normalizedTime * length;
+    }
+
+    /// <summary>Keeps the jump clip in step with the physics and plays Falling / Landing for drops.</summary>
+    private void UpdateAirAnimation(float dt)
+    {
+        if (!_isGrounded)
+            _airTime += dt;
+
+        if (animator == null || !syncJumpAnimation)
+            return;
+
+        if (_jumpAnimActive)
+        {
+            float clipTime = JumpClipTime();
+            bool landed = _isGrounded && _verticalVelocity <= 0f && Time.time - _jumpStartTime > 0.1f;
+
+            if (clipTime < 0f && Time.time - _jumpStartTime > 0.2f)
+            {
+                _jumpAnimActive = false; // something else took over (death, hiding...)
+            }
+            else if (landed)
+            {
+                // Landed earlier than the clip (jumped onto something): skip to the touchdown.
+                if (clipTime >= 0f && clipTime < _jumpLandTime - 0.03f)
+                    animator.CrossFadeInFixedTime(_jumpStateHash, 0.05f, 0, _jumpLandTime);
+                if (_hasJumpSpeedParam)
+                    animator.SetFloat(JumpSpeedHash, 1f); // recover at the clip's own pace
+                _jumpAnimActive = false;
+            }
+            else if (clipTime >= _jumpLandTime - 0.04f)
+            {
+                if (Time.time - _jumpStartTime > _jumpExpectedAir + 0.15f)
+                {
+                    // Clearly still in the air (jumped off a ledge): fall.
+                    _jumpAnimActive = false;
+                    if (_hasJumpSpeedParam)
+                        animator.SetFloat(JumpSpeedHash, 1f);
+                    StartFallAnimation(0.15f);
+                }
+                else if (_hasJumpSpeedParam)
+                {
+                    animator.SetFloat(JumpSpeedHash, 0f); // hold just before touchdown until the paws really land
+                }
+            }
+        }
+        else if (!_fallAnimActive && !_isGrounded && _airTime > fallAnimationDelay && _verticalVelocity < 0f
+                 && !_isDead && !_isSitting && !_isSleeping)
+        {
+            StartFallAnimation(0.1f);
+        }
+
+        if (_fallAnimActive && _isGrounded)
+        {
+            // Touchdown: play the walking jump's landing at its own pace.
+            if (_hasJumpSpeedParam)
+                animator.SetFloat(JumpSpeedHash, 1f);
+            animator.CrossFadeInFixedTime(FallStateHash(), 0.06f, 0, movingJumpAirborne.y);
+            _fallAnimActive = false;
+        }
+
+        // The pack's Falling/Landing states are never wanted (see fallPoseTime): keep their trigger off.
+        if (_hasGroundedParam)
+            animator.SetBool(GroundedHash, true);
+
+        if (_isGrounded)
+            _airTime = 0f;
+    }
+
+    private int FallStateHash() => Animator.StringToHash(animator.GetLayerName(0) + ".Jump.Walking_Jump");
+
+    /// <summary>Holds the walking jump clip on its legs-tucked frame until the dog lands. Needs the JumpSpeed_f parameter.</summary>
+    private void StartFallAnimation(float blend)
+    {
+        int hash = FallStateHash();
+        if (!_hasJumpSpeedParam || !animator.HasState(0, hash))
+            return;
+
+        _fallAnimActive = true;
+        animator.SetFloat(JumpSpeedHash, 0f);
+        animator.CrossFadeInFixedTime(hash, blend, 0, fallPoseTime);
     }
 
     private void Move(float dt)
@@ -927,6 +1100,9 @@ public class DogController : MonoBehaviour
         ExternalBlockRunning = false;
         ExternalBlockJump = false;
         ExternalReverseFacing = false;
+        _jumpAnimActive = false;
+        _fallAnimActive = false;
+        _airTime = 0f;
 
         if (animator != null)
         {

@@ -61,6 +61,16 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Root motion: Apply Root Motion stays ON; `OnAnimatorMove` (via `DogRootMotionRelay` if the Animator is on a child) reads `animator.deltaPosition` without applying it. **Root Motion Mode**: Code Driven (Walk/Run Speed) or Animation Driven (speed from the clip, smoothed by `rootMotionSmoothing`, falls back to code speed if clips report no root motion).
 - `Movement_f` is driven by the **wanted** speed (not actual velocity - that deadlocked Animation Driven mode). A wall check sets it to idle only for head-on walls **taller than Step Offset**.
 - `showDebugInfo` overlay (top-left).
+- **Jump animation sync** (`syncJumpAnimation`, on): the physics jump starts at once, so the jump clip (Standing / Walking /
+  Running_Jump, picked by Movement_f) starts at its takeoff frame, skipping the 0.4 s crouch; its in-air part is scaled
+  with `JumpSpeed_f` (speed parameter on the jump states, only in `Animation_Dog_Game.controller`) to last as long as the
+  physics jump; near touchdown it holds until the dog lands; landing early (onto a box) skips to the touchdown.
+  Airborne times per clip: `standingJumpAirborne` / `movingJumpAirborne`. `RequestJump()` jumps from scripts.
+- Falls (walking off a ledge, or still airborne after a jump): the Walking_Jump clip held on its legs-tucked frame
+  (`fallPoseTime`), then its landing. The pack's Falling / Landing_* clips are NOT used: they rely on vertical root
+  motion (which DogController ignores), so here they sink into or float above the ground. `Grounded_b` is kept true.
+  With the original Synty controller (no `JumpSpeed_f`) jumps still sync their start/landing but not the duration, and
+  there is no falling pose.
 
 ### ThirdPersonCamera.cs
 - Orbit around a pivot above the dog; optional mouse-wheel zoom (`enableZoom`); sphere-cast collision.
