@@ -89,6 +89,12 @@ public class Stalker : MonoBehaviour
     [Tooltip("Hears the dog walking within this distance (m).")]
     public float hearWalkRadius = 2.5f;
 
+    [Tooltip("Multiplies the range of barks (each bark sets its own range). 0 = deaf to barks.")]
+    public float barkHearingMultiplier = 1f;
+
+    [Tooltip("Speed when heading to a bark (m/s). Faster than searching: it wants to know what that was.")]
+    public float barkInvestigateSpeed = 3f;
+
     // ============================================================
     // CHASE
     // ============================================================
@@ -175,6 +181,12 @@ public class Stalker : MonoBehaviour
     public event System.Action<State> OnStateChanged;
     public event System.Action OnCaughtDog;
 
+    /// <summary>Raised when it hears a bark (the bark's position). Used for the dog's "instinct" feedback.</summary>
+    public event System.Action<Stalker, Vector3> OnHeardBark;
+
+    /// <summary>Every active stalker.</summary>
+    public static readonly List<Stalker> All = new List<Stalker>();
+
     // ============================================================
     // INTERNAL
     // ============================================================
@@ -226,12 +238,16 @@ public class Stalker : MonoBehaviour
     {
         if (_hiding != null) _hiding.OnHide += HandleDogHid;
         if (_escape != null) _escape.OnEscapeStart += HandleDogEscaping;
+        DogBark.OnBark += HandleBark;
+        All.Add(this);
     }
 
     private void OnDisable()
     {
         if (_hiding != null) _hiding.OnHide -= HandleDogHid;
         if (_escape != null) _escape.OnEscapeStart -= HandleDogEscaping;
+        DogBark.OnBark -= HandleBark;
+        All.Remove(this);
     }
 
     private void Start()
@@ -319,7 +335,7 @@ public class Stalker : MonoBehaviour
         float flat = FlatDistance(transform.position, target.transform.position);
         bool moving = target.CurrentSpeed > 0.1f;
         if ((target.IsRunning && moving && flat <= hearRunRadius) || (moving && flat <= hearWalkRadius))
-            EnterInvestigate(target.transform.position);
+            EnterInvestigate(target.transform.position, searchSpeed, false);
     }
 
     private bool SeesDog()
@@ -367,6 +383,31 @@ public class Stalker : MonoBehaviour
             Log($"saw the dog hide in {spot.name}");
             EnterSearch(LastKnownPosition, spot);
         }
+    }
+
+    private void HandleBark(Vector3 position, float range)
+    {
+        if (!_ready || CurrentState == State.Caught || Time.time < _graceUntil)
+            return;
+        if (FlatDistance(transform.position, position) > range * barkHearingMultiplier)
+            return;
+
+        OnHeardBark?.Invoke(this, position);
+        Log("heard a bark");
+
+        // Already chasing and still on the dog's trail: the bark changes nothing.
+        if (CurrentState == State.Chase && Time.time - _lastSeenTime <= trackingAfterLostSight)
+            return;
+
+        // A bark from inside a hiding spot gives the spot away.
+        if (_hiding != null && _hiding.IsHidden && _hiding.CurrentSpot != null)
+        {
+            LastKnownPosition = position;
+            EnterSearch(position, _hiding.CurrentSpot);
+            return;
+        }
+
+        EnterInvestigate(position, barkInvestigateSpeed, true);
     }
 
     private void HandleDogEscaping(EscapePassage passage)
@@ -429,15 +470,16 @@ public class Stalker : MonoBehaviour
         }
     }
 
-    private void EnterInvestigate(Vector3 position)
+    private void EnterInvestigate(Vector3 position, float speed, bool force)
     {
-        if (CurrentState == State.Investigate && FlatDistance(position, LastKnownPosition) < 1.5f)
+        if (!force && CurrentState == State.Investigate && FlatDistance(position, LastKnownPosition) < 1.5f)
             return;
 
         LastKnownPosition = position;
         SetState(State.Investigate);
         EndLookAround();
-        _agent.speed = searchSpeed;
+        _waiting = false;
+        _agent.speed = speed;
         GoTo(position);
     }
 

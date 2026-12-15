@@ -194,6 +194,9 @@ public class DogController : MonoBehaviour
     public bool IsRunning => _isRunning;
     public float CurrentSpeed => _currentSpeed;
 
+    /// <summary>Other scripts can hold the dog in place (e.g. while it barks). Cleared on Respawn.</summary>
+    public bool ExternalMovementLock { get; set; }
+
     public event System.Action OnJump;
     public event System.Action OnLand;
 
@@ -309,7 +312,7 @@ public class DogController : MonoBehaviour
             HandleActions();
         }
 
-        bool canMove = !_isDead && !_isSitting && !_isSleeping && !_movementLocked;
+        bool canMove = !_isDead && !_isSitting && !_isSleeping && !_movementLocked && !ExternalMovementLock;
         if (!canMove)
         {
             wishDir = Vector3.zero;
@@ -843,6 +846,7 @@ public class DogController : MonoBehaviour
         _isSitting = false;
         _isSleeping = false;
         _movementLocked = false;
+        ExternalMovementLock = false;
 
         if (animator != null)
         {
