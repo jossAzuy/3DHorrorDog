@@ -210,7 +210,8 @@ public class DogController : MonoBehaviour
     public bool IsDead => _isDead;
     public bool IsSitting => _isSitting;
     public bool IsSleeping => _isSleeping;
-    public bool IsRunning => _isRunning;
+    /// <summary>Run key held and running allowed (not blocked by sniffing, dragging, crouching...).</summary>
+    public bool IsRunning => _isRunning && !ExternalBlockRunning && !ModifierBlocks(false);
     public float CurrentSpeed => _currentSpeed;
 
     /// <summary>Other scripts can hold the dog in place (e.g. while it barks). Cleared on Respawn.</summary>
@@ -224,6 +225,48 @@ public class DogController : MonoBehaviour
 
     /// <summary>Other scripts can stop the dog from jumping (e.g. while it drags something). Reset on Respawn.</summary>
     public bool ExternalBlockJump { get; set; }
+
+    /// <summary>
+    /// Movement modifiers from other scripts (crouch, ...), combined instead of overwriting each other: speeds multiply,
+    /// any block wins. Set while active, clear when done (or call every frame). Cleared on Respawn.
+    /// </summary>
+    /// fullStride: the slowed walk still plays the full walk gait (Movement_f 0.5) instead of blending toward idle;
+    /// the owner slows the clip itself (e.g. LocomotionSpeed_f) so the paws don't slide.
+    public void SetMoveModifier(Object owner, float speedMultiplier, bool blockRunning = false, bool blockJump = false,
+                                bool fullStride = false)
+    {
+        _moveModifiers[owner] = new MoveModifier
+        {
+            speed = speedMultiplier, blockRunning = blockRunning, blockJump = blockJump, fullStride = fullStride
+        };
+    }
+
+    public void ClearMoveModifier(Object owner) => _moveModifiers.Remove(owner);
+
+    private struct MoveModifier { public float speed; public bool blockRunning, blockJump, fullStride; }
+    private readonly System.Collections.Generic.Dictionary<Object, MoveModifier> _moveModifiers =
+        new System.Collections.Generic.Dictionary<Object, MoveModifier>();
+
+    private float ModifierSpeed()
+    {
+        float m = 1f;
+        foreach (MoveModifier mod in _moveModifiers.Values) m *= Mathf.Max(0f, mod.speed);
+        return m;
+    }
+
+    private bool ModifierFullStride()
+    {
+        foreach (MoveModifier mod in _moveModifiers.Values)
+            if (mod.fullStride) return true;
+        return false;
+    }
+
+    private bool ModifierBlocks(bool jump)
+    {
+        foreach (MoveModifier mod in _moveModifiers.Values)
+            if (jump ? mod.blockJump : mod.blockRunning) return true;
+        return false;
+    }
 
     /// <summary>Jump next frame as if the jump key was pressed (same rules: grounded / coyote time, not blocked).</summary>
     public void RequestJump() => _jumpRequested = true;
@@ -591,8 +634,8 @@ public class DogController : MonoBehaviour
 
     private void HandleSpeed(Vector3 wishDir, float dt)
     {
-        bool running = _isRunning && !ExternalBlockRunning;
-        float targetSpeed = wishDir.magnitude * (running ? runSpeed : walkSpeed) * Mathf.Max(0f, ExternalSpeedMultiplier);
+        bool running = _isRunning && !ExternalBlockRunning && !ModifierBlocks(false);
+        float targetSpeed = wishDir.magnitude * (running ? runSpeed : walkSpeed) * Mathf.Max(0f, ExternalSpeedMultiplier) * ModifierSpeed();
 
         // Slow down while the dog is still facing away from where it should go, so it turns in a
         // tight arc. Never below Min Speed While Turning: stopping completely makes the dog look
@@ -617,7 +660,7 @@ public class DogController : MonoBehaviour
         bool wantsJump = Input.GetKeyDown(jumpKey) || _jumpRequested;
         _jumpRequested = false;
 
-        if (canJump && !ExternalBlockJump && wantsJump)
+        if (canJump && !ExternalBlockJump && !ModifierBlocks(true) && wantsJump)
         {
             _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             _lastGroundedTime = -999f; // consume coyote time
@@ -1016,8 +1059,10 @@ public class DogController : MonoBehaviour
             speed = 0f;
 
         // Polygon blend tree: 0 = idle, 0.5 = walk, 1 = run.
-        float movement = speed <= walkSpeed
-            ? 0.5f * speed / Mathf.Max(walkSpeed, 0.01f)
+        // A full-stride modifier (crawl) counts its slowed top speed as a full walk.
+        float gaitWalk = ModifierFullStride() ? walkSpeed * ModifierSpeed() : walkSpeed;
+        float movement = speed <= gaitWalk
+            ? 0.5f * speed / Mathf.Max(gaitWalk, 0.01f)
             : 0.5f + 0.5f * (speed - walkSpeed) / Mathf.Max(runSpeed - walkSpeed, 0.01f);
 
         animator.SetFloat(MovementHash, Mathf.Clamp01(movement), movementAnimDamp, dt);
@@ -1100,6 +1145,7 @@ public class DogController : MonoBehaviour
         ExternalBlockRunning = false;
         ExternalBlockJump = false;
         ExternalReverseFacing = false;
+        _moveModifiers.Clear();
         _jumpAnimActive = false;
         _fallAnimActive = false;
         _airTime = 0f;

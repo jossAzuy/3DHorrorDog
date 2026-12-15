@@ -59,6 +59,7 @@ public class DogTailWag : MonoBehaviour
     private DogEscape _escape;
     private DogBark _bark;
     private DogSmell _smell;
+    private DogCrouch _crouch;
 
     private float _stillTime;
     private float _phase;
@@ -75,6 +76,7 @@ public class DogTailWag : MonoBehaviour
         _escape = GetComponent<DogEscape>();
         _bark = GetComponent<DogBark>();
         _smell = GetComponent<DogSmell>();
+        _crouch = GetComponent<DogCrouch>();
         _noiseSeed = Random.value * 100f;
 
         if (tailBones == null || tailBones.Length == 0)
@@ -155,6 +157,7 @@ public class DogTailWag : MonoBehaviour
         if (_escape != null && _escape.IsEscaping) return false;
         if (_bark != null && _bark.IsBarking) return false;
         if (_smell != null && _smell.IsSniffing) return false;
+        if (_crouch != null && _crouch.enabled && _crouch.IsCrouching) return false; // tense, tail low
         return true;
     }
 

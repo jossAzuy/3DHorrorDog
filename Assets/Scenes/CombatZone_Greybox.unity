@@ -10050,6 +10050,7 @@ GameObject:
   - component: {fileID: 326160673}
   - component: {fileID: 326160672}
   - component: {fileID: 326160683}
+  - component: {fileID: 326160684}
   m_Layer: 0
   m_Name: Dog
   m_TagString: Untagged
@@ -10404,6 +10405,49 @@ MonoBehaviour:
   waveLag: 0.45
   variation: 0.35
   tailBones: []
+--- !u!114 &326160684
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 326160671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c15036c8ba5b1a541a41da637be2d1ef, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DogCrouch
+  mode: 1
+  crouchKey: 99
+  holdToCrouch: 0
+  blockJump: 1
+  transitionTime: 0.25
+  legIK: 1
+  crouch:
+    speedMultiplier: 0.5
+    fullStride: 0
+    animationSpeed: 1
+    bodyDrop: 0.12
+    lowerLegAngle: 0
+    neckDownAngle: 22
+    headUpAngle: 14
+    tailDownAngle: 30
+    cameraDrop: 0.2
+    noiseMultiplier: 0.3
+    visibilityMultiplier: 0.6
+  crawl:
+    speedMultiplier: 0.3
+    fullStride: 1
+    animationSpeed: 0.3
+    bodyDrop: 0.26
+    lowerLegAngle: 20
+    neckDownAngle: 30
+    headUpAngle: 30
+    tailDownAngle: 40
+    cameraDrop: 0.32
+    noiseMultiplier: 0.15
+    visibilityMultiplier: 0.35
+  showDebugInfo: 0
 --- !u!1 &328085739
 GameObject:
   m_ObjectHideFlags: 0
