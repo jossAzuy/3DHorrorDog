@@ -2,8 +2,8 @@
 
 The dog grabs a wounded soldier by the collar and drags him, walking backward like real rescue dogs. Carrying is not
 realistic for a dog, and the dog pack has no carry/drag animation, so the drag is built from existing pieces.
-Scripts: `Assets/DogDrag.cs` (on the Dog), `Assets/Draggable.cs` (on the body),
-`Assets/Editor/WoundedSoldierSetup.cs` (placeholder soldier). Test setup: `Neighborhood_Greybox`, soldier on the
+Scripts: `Assets/Scripts/Dog/Abilities/DogDrag.cs` (on the Dog), `Assets/Scripts/Interactables/Draggable.cs` (on the body),
+`Assets/Scripts/Editor/WoundedSoldierSetup.cs` (placeholder soldier). Test setup: `Neighborhood_Greybox`, soldier on the
 side street (33.5, 0, 21).
 
 ## How it plays

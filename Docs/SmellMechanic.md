@@ -1,7 +1,7 @@
 # Smell (prototype)
 
 The dog's sense of smell: follow scent trails to things the owner left behind, and see where the enemy has been.
-Scripts: `Assets/DogSmell.cs` (on the Dog), `Assets/ScentTrail.cs` (one per trail). Set up only in
+Scripts: `Assets/Scripts/Dog/Abilities/DogSmell.cs` (on the Dog), `Assets/Scripts/Interactables/ScentTrail.cs` (one per trail). Set up only in
 `Neighborhood_Greybox` for now.
 
 ## How it plays
