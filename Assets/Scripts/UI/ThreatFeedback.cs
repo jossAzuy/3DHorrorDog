@@ -9,6 +9,9 @@ using UnityEngine;
 ///   An optional faint amber tint means "it's still looking for you" (investigating / searching).
 /// - Instinct: when a stalker hears the dog bark, a soft pulse plus a marker over the stalker (or at the screen edge
 ///   pointing toward it) for a couple of seconds. The dog "senses" it was heard.
+///   Optionally also when a stalker spots the dog and starts chasing it (the dog "senses" it was seen).
+/// - Chase end: when the last chasing stalker loses the dog, a soft cool flash, a fading marker over it and a sound
+///   (the dog "senses" it got away). Not when it saw the dog hide, caught it, or is inspecting a dog playing dead.
 ///
 /// - Sounds: a loop while a stalker chases (fades in and out with the red), and a sting for the instinct.
 ///
@@ -26,12 +29,21 @@ public class ThreatFeedback : MonoBehaviour
     public Color chaseColor = new Color(0.55f, 0f, 0f, 1f);
 
     [Range(0f, 1f)]
-    [Tooltip("Strength of the red when the stalker is far.")]
-    public float chaseAlphaFar = 0.3f;
+    [Tooltip("Strength of the edges when the stalker is far.")]
+    public float chaseAlphaFar = 0.12f;
 
     [Range(0f, 1f)]
-    [Tooltip("Strength of the red when the stalker is close.")]
-    public float chaseAlphaNear = 0.7f;
+    [Tooltip("Strength of the edges when the stalker is close.")]
+    public float chaseAlphaNear = 0.3f;
+
+    [Range(0f, 1f)]
+    [Tooltip("How much the heartbeat pulse changes the strength (0 = steady, 1 = strong throb).")]
+    public float pulseStrength = 0.2f;
+
+    [Range(0.2f, 0.9f)]
+    [Tooltip("Where the darkening starts, as a fraction of the way from the center to the corners. Higher = only the " +
+             "very edges.")]
+    public float vignetteStart = 0.55f;
 
     [Tooltip("Distances (m) for 'close' and 'far': strength and pulse speed blend between them.")]
     public Vector2 nearFarDistance = new Vector2(4f, 18f);
@@ -68,6 +80,31 @@ public class ThreatFeedback : MonoBehaviour
     [Tooltip("Brief soft flash of the screen edges when the instinct triggers.")]
     public bool instinctFlash = true;
 
+    [Tooltip("Also trigger the instinct when a stalker spots the dog and starts chasing it, so the player knows " +
+             "which enemy saw them (even one behind the camera).")]
+    public bool instinctOnChaseStart = true;
+
+    [Tooltip("Seconds before the same stalker can trigger the chase instinct again (a chase that drops and resumes " +
+             "right away doesn't repeat it).")]
+    public float chaseInstinctCooldown = 6f;
+
+    // ============================================================
+    // CHASE END
+    // ============================================================
+    [Header("CHASE END")]
+    [Tooltip("When the last chasing stalker loses the dog: soft flash, fading marker over it and the Chase End Sound.")]
+    public bool notifyChaseEnd = true;
+
+    [Tooltip("Color of the chase-end flash and marker (calm, to read as relief).")]
+    public Color chaseEndColor = new Color(0.55f, 0.75f, 1f, 1f);
+
+    [Tooltip("How long the chase-end marker stays (s).")]
+    public float chaseEndDuration = 1.8f;
+
+    [Range(0f, 1f)]
+    [Tooltip("Strength of the chase-end edge flash.")]
+    public float chaseEndFlash = 0.2f;
+
     // ============================================================
     // SOUNDS
     // ============================================================
@@ -84,6 +121,12 @@ public class ThreatFeedback : MonoBehaviour
     [Range(0f, 1f)]
     public float instinctVolume = 0.8f;
 
+    [Tooltip("Plays when a chase ends (the stalker lost the dog). Empty = silent.")]
+    public AudioClip chaseEndSound;
+
+    [Range(0f, 1f)]
+    public float chaseEndVolume = 0.7f;
+
     // ============================================================
     // INTERNAL
     // ============================================================
@@ -91,10 +134,19 @@ public class ThreatFeedback : MonoBehaviour
     {
         public Stalker stalker;
         public float time;
+        public float duration;
+        public Color color;
+        public bool pulse;   // expanding ring (instinct) or a steady fading one (chase end)
     }
 
     private readonly List<Ping> _pings = new List<Ping>();
     private readonly HashSet<Stalker> _subscribed = new HashSet<Stalker>();
+    private readonly Dictionary<Stalker, System.Action<Stalker.State>> _stateHandlers = new Dictionary<Stalker, System.Action<Stalker.State>>();
+    private readonly Dictionary<Stalker, float> _lastChaseInstinct = new Dictionary<Stalker, float>();
+    private readonly Dictionary<Stalker, Stalker.State> _lastState = new Dictionary<Stalker, Stalker.State>();
+    private DogController _dogController;
+    private Color _flashColor;
+    private float _flashStrength;
     private Transform _dog;
 
     private float _chaseAlpha, _searchAlpha;
@@ -107,6 +159,7 @@ public class ThreatFeedback : MonoBehaviour
     private float _lastInstinctSound = -999f;
 
     private static Texture2D _vignette, _ring, _dot;
+    private static float _vignetteBuiltStart = -1f, _vignetteStartWanted = 0.55f;
 
     private void Awake()
     {
@@ -114,6 +167,7 @@ public class ThreatFeedback : MonoBehaviour
         if (dog == null)
             dog = FindFirstObjectByType<DogController>();
         _dog = dog != null ? dog.transform : transform;
+        _dogController = dog;
 
         _chaseSource = gameObject.AddComponent<AudioSource>();
         _chaseSource.playOnAwake = false;
@@ -129,10 +183,14 @@ public class ThreatFeedback : MonoBehaviour
     {
         foreach (Stalker stalker in _subscribed)
         {
-            if (stalker != null)
-                stalker.OnHeardBark -= HandleHeardBark;
+            if (stalker == null)
+                continue;
+            stalker.OnHeardBark -= HandleHeardBark;
+            if (_stateHandlers.TryGetValue(stalker, out var handler))
+                stalker.OnStateChanged -= handler;
         }
         _subscribed.Clear();
+        _stateHandlers.Clear();
     }
 
     private void Update()
@@ -141,7 +199,14 @@ public class ThreatFeedback : MonoBehaviour
         foreach (Stalker stalker in Stalker.All)
         {
             if (_subscribed.Add(stalker))
+            {
                 stalker.OnHeardBark += HandleHeardBark;
+                Stalker s = stalker;
+                System.Action<Stalker.State> handler = state => HandleStateChanged(s, state);
+                _stateHandlers[stalker] = handler;
+                stalker.OnStateChanged += handler;
+                _lastState[stalker] = stalker.CurrentState;
+            }
         }
 
         // The most threatening stalker decides the vignette.
@@ -176,20 +241,74 @@ public class ThreatFeedback : MonoBehaviour
         UpdateChaseLoop(chasing, dt);
         _flash = Mathf.MoveTowards(_flash, 0f, dt / 0.6f);
 
-        _pings.RemoveAll(p => p.stalker == null || Time.time - p.time > instinctDuration);
+        _pings.RemoveAll(p => p.stalker == null || Time.time - p.time > p.duration);
     }
 
     private void HandleHeardBark(Stalker stalker, Vector3 barkPosition)
     {
-        if (!showInstinct)
+        TriggerInstinct(stalker);
+    }
+
+    private void HandleStateChanged(Stalker stalker, Stalker.State state)
+    {
+        _lastState.TryGetValue(stalker, out Stalker.State previous);
+        _lastState[stalker] = state;
+
+        if (previous == Stalker.State.Chase && state != Stalker.State.Chase)
+            HandleChaseEnded(stalker, state);
+
+        if (!instinctOnChaseStart || state != Stalker.State.Chase)
+            return;
+        if (_lastChaseInstinct.TryGetValue(stalker, out float last) && Time.time - last < chaseInstinctCooldown)
+            return;
+        _lastChaseInstinct[stalker] = Time.time;
+        TriggerInstinct(stalker);
+    }
+
+    private void HandleChaseEnded(Stalker stalker, Stalker.State state)
+    {
+        if (!notifyChaseEnd)
+            return;
+        // Not an escape: it caught the dog, is checking a dog playing dead, or saw where the dog hid.
+        if (state == Stalker.State.Caught || state == Stalker.State.Inspect)
+            return;
+        if (state == Stalker.State.Search && stalker.KnowsHidingSpot)
+            return;
+        if (_dogController != null && (_dogController.IsDead || _dogController.IsPlayingDead))
+            return;
+        // Another stalker is still chasing: not safe yet.
+        foreach (Stalker other in Stalker.All)
+        {
+            if (other != stalker && other.CurrentState == Stalker.State.Chase)
+                return;
+        }
+
+        _pings.RemoveAll(p => p.stalker == stalker);
+        _pings.Add(new Ping { stalker = stalker, time = Time.time, duration = chaseEndDuration, color = chaseEndColor, pulse = false });
+        _flashColor = chaseEndColor;
+        _flashStrength = chaseEndFlash;
+        _flash = 1f;
+
+        if (chaseEndSound != null)
+            _instinctSource.PlayOneShot(chaseEndSound, chaseEndVolume);
+    }
+
+    /// <summary>The dog "senses" this stalker: marker over it, edge flash and sting.</summary>
+    public void TriggerInstinct(Stalker stalker)
+    {
+        if (!showInstinct || stalker == null)
             return;
 
         _pings.RemoveAll(p => p.stalker == stalker);
-        _pings.Add(new Ping { stalker = stalker, time = Time.time });
+        _pings.Add(new Ping { stalker = stalker, time = Time.time, duration = instinctDuration, color = instinctColor, pulse = true });
         if (instinctFlash)
+        {
+            _flashColor = instinctColor;
+            _flashStrength = 0.35f;
             _flash = 1f;
+        }
 
-        // One sting per bark, even if several stalkers heard it.
+        // One sting per event, even if several stalkers react at once.
         if (instinctSound != null && Time.time - _lastInstinctSound > 0.3f)
         {
             _lastInstinctSound = Time.time;
@@ -227,6 +346,7 @@ public class ThreatFeedback : MonoBehaviour
         if (Event.current.type != EventType.Repaint)
             return;
 
+        _vignetteStartWanted = vignetteStart;
         EnsureTextures();
         var screen = new Rect(0f, 0f, Screen.width, Screen.height);
         Color old = GUI.color;
@@ -241,13 +361,13 @@ public class ThreatFeedback : MonoBehaviour
         {
             // Heartbeat: a quick double bump per beat.
             float beat = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_pulsePhase)), 6f) + 0.5f * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_pulsePhase - 0.9f)), 6f);
-            GUI.color = WithAlpha(chaseColor, Mathf.Clamp01(_chaseAlpha * (0.75f + 0.35f * beat)));
+            GUI.color = WithAlpha(chaseColor, Mathf.Clamp01(_chaseAlpha * (1f - 0.5f * pulseStrength + pulseStrength * beat)));
             GUI.DrawTexture(screen, _vignette);
         }
 
         if (_flash > 0.001f)
         {
-            GUI.color = WithAlpha(instinctColor, 0.35f * _flash);
+            GUI.color = WithAlpha(_flashColor, _flashStrength * _flash);
             GUI.DrawTexture(screen, _vignette);
         }
 
@@ -263,7 +383,7 @@ public class ThreatFeedback : MonoBehaviour
 
     private void DrawMarker(Camera cam, Ping ping)
     {
-        float age = (Time.time - ping.time) / instinctDuration;
+        float age = (Time.time - ping.time) / ping.duration;
         float alpha = age < 0.1f ? age / 0.1f : 1f - Mathf.InverseLerp(0.6f, 1f, age);
         float scale = Screen.height / 1080f;
         float size = markerSize * scale;
@@ -286,14 +406,14 @@ public class ThreatFeedback : MonoBehaviour
             point = center + dir * Mathf.Min(sx, sy);
         }
 
-        // Expanding ring (repeats) around a steady dot.
-        float ringT = (Time.time - ping.time) * 1.4f % 1f;
-        float ringSize = size * Mathf.Lerp(0.6f, 1.6f, ringT);
-        GUI.color = WithAlpha(instinctColor, alpha * (1f - ringT) * 0.9f);
+        // Instinct: expanding ring (repeats) around a steady dot. Chase end: one ring slowly widening and fading.
+        float ringT = ping.pulse ? (Time.time - ping.time) * 1.4f % 1f : age;
+        float ringSize = size * (ping.pulse ? Mathf.Lerp(0.6f, 1.6f, ringT) : Mathf.Lerp(0.8f, 2f, ringT));
+        GUI.color = WithAlpha(ping.color, alpha * (1f - ringT) * 0.9f);
         GUI.DrawTexture(new Rect(point.x - ringSize * 0.5f, point.y - ringSize * 0.5f, ringSize, ringSize), _ring);
 
         float dotSize = size * 0.35f;
-        GUI.color = WithAlpha(instinctColor, alpha);
+        GUI.color = WithAlpha(ping.color, alpha * (ping.pulse ? 1f : 0.6f));
         GUI.DrawTexture(new Rect(point.x - dotSize * 0.5f, point.y - dotSize * 0.5f, dotSize, dotSize), _dot);
     }
 
@@ -305,8 +425,14 @@ public class ThreatFeedback : MonoBehaviour
 
     private static void EnsureTextures()
     {
+        if (_vignette != null && !Mathf.Approximately(_vignetteBuiltStart, _vignetteStartWanted))
+        {
+            Object.DestroyImmediate(_vignette);
+            _vignette = null;
+        }
         if (_vignette == null)
         {
+            _vignetteBuiltStart = _vignetteStartWanted;
             const int n = 128;
             _vignette = NewTexture(n);
             for (int y = 0; y < n; y++)
@@ -315,7 +441,7 @@ public class ThreatFeedback : MonoBehaviour
                 {
                     float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
                     float d = Mathf.Sqrt(dx * dx + dy * dy) / 1.414f;
-                    float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.42f, 1f, d));
+                    float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(_vignetteStartWanted, 1f, d));
                     _vignette.SetPixel(x, y, new Color(1f, 1f, 1f, a));
                 }
             }

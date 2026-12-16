@@ -196,7 +196,18 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   flare). Ignored while it is still on the dog's trail in a chase. A bark from a hiding spot gives the spot away.
 - ThreatFeedback: red pulsing vignette while any stalker chases (stronger/faster when close, fades out when the chase
   ends), faint amber while it investigates/searches, and "instinct" (soft flash + marker over the stalker, clamped to
-  the screen edge) when a stalker hears the bark. Drawn with OnGUI at GUI.depth 10 (under the other fades).
+  the screen edge) when a stalker hears the bark, and (`instinctOnChaseStart`, on) when a stalker spots the dog and
+  starts chasing it (once per stalker per `chaseInstinctCooldown` 6 s, so a chase that drops and resumes doesn't
+  repeat it). Drawn with OnGUI at GUI.depth 10 (under the other fades).
+  **Chase end** (`notifyChaseEnd`): when the last chasing stalker loses the dog, a soft blue edge flash, one fading
+  ring over the stalker and `chaseEndSound` (`Assets/Audio/chase_end.wav`, generated: falling D4 -> A3 tone over a
+  breathy exhale). Not on a catch, an Inspect (dog playing dead) or a Search of a spot it saw the dog hide in
+  (`Stalker.KnowsHidingSpot`).
+  Chase edges were made subtler on user feedback (2026-12-16): `chaseAlphaFar/Near` 0.12 / 0.3, `pulseStrength` 0.2,
+  `vignetteStart` 0.55 (only the outer edges darken).
+  The scenes' saved colors differ from the code defaults: black chase edges, green instinct marker.
+  Enabled on the Dog in Neighborhood_Greybox and CombatZone_Greybox (there only the chase feedback matters: no bark).
+  The neighborhood Dog still has the old strong values (0.3 / 0.7) and no chase-end sound.
   Sounds: `chaseLoop` (`enemy.wav`, loops during a chase, fades with the red) and `instinctSound` (`instinct.wav`).
 - `POLYGON_DogAnimationController` on the Dog overwrites AttackReady_b/AttackType_int/Movement_f every frame and breaks
   the bark - keep it out of the scenes.
