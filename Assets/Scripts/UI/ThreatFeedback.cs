@@ -154,7 +154,8 @@ public class ThreatFeedback : MonoBehaviour
                 chasing = true;
                 nearest = Mathf.Min(nearest, Vector3.Distance(stalker.transform.position, _dog.position));
             }
-            else if (stalker.CurrentState == Stalker.State.Investigate || stalker.CurrentState == Stalker.State.Search)
+            else if (stalker.CurrentState == Stalker.State.Investigate || stalker.CurrentState == Stalker.State.Search ||
+                     stalker.CurrentState == Stalker.State.Inspect)
             {
                 hunting = true;
             }

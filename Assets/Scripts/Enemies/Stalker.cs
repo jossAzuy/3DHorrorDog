@@ -15,6 +15,8 @@ using UnityEngine.AI;
 /// - Search: checks the hiding spots around where it lost the dog. If it SAW the dog hide, it goes straight
 ///   to that spot and pulls it out. Otherwise each check of the right spot finds the dog only by chance.
 /// - Caught: the dog dies, the screen fades, the dog respawns and the stalker goes back to its home.
+/// - Inspect: it saw the dog playing dead: walks up, aims/looks at the body for a few seconds. Getting up = chase;
+///   staying down = fooled (ignores the body), unless it saw the drop and sees through it (small chance).
 ///
 /// It can't follow through escape gaps (they're narrower than its NavMesh), so it gives up there and searches.
 /// Needs no baked NavMesh: if there is none it builds one from the scene's colliders when Play starts.
@@ -22,7 +24,7 @@ using UnityEngine.AI;
 [RequireComponent(typeof(NavMeshAgent))]
 public class Stalker : MonoBehaviour
 {
-    public enum State { Patrol, Investigate, Chase, Search, Caught }
+    public enum State { Patrol, Investigate, Chase, Search, Caught, Inspect }
 
     // ============================================================
     // REFERENCES
@@ -149,6 +151,64 @@ public class Stalker : MonoBehaviour
     public bool returnHomeAfterCatch = true;
 
     // ============================================================
+    // PLAY DEAD
+    // ============================================================
+    [Header("PLAY DEAD")]
+    [Tooltip("React to the dog playing dead (DogPlayDead): no catching or shooting a 'dead' dog; it walks up and " +
+             "inspects the body instead. Off = it ignores the trick (treats the dog as a normal target).")]
+    public bool reactToPlayDead = true;
+
+    [Tooltip("How close it stands to inspect the body (m).")]
+    public float inspectDistance = 2f;
+
+    [Tooltip("Seconds it watches the body. Getting up during this time = chase (at this range, usually caught).")]
+    public float inspectTime = 3f;
+
+    [Tooltip("If it saw the dog drop, the chance (0..1) it sees through the trick at the end of the inspection " +
+             "and kills the dog anyway. A body it finds without seeing the drop always fools it.")]
+    [Range(0f, 1f)]
+    public float seeThroughChance = 0.25f;
+
+    [Tooltip("The dog counts as 'seen dropping' if it was in sight up to this many seconds before it dropped.")]
+    public float sawDropWindow = 0.5f;
+
+    // ============================================================
+    // RANGED ATTACK (optional, e.g. armed soldiers)
+    // ============================================================
+    [Header("RANGED ATTACK")]
+    [Tooltip("While chasing, if it sees the dog but can't reach it (no full path, or stuck behind obstacles), " +
+             "it stops, aims and shoots. A hit kills the dog like a catch.")]
+    public bool canShoot = false;
+
+    [Tooltip("Shoots only within this distance (m).")]
+    public float shootRange = 15f;
+
+    [Tooltip("Seconds the dog must be unreachable (while in sight) before it starts aiming.")]
+    public float unreachableTime = 0.4f;
+
+    [Tooltip("Seconds standing almost still while chasing a dog in sight (blocked) that count as stuck.")]
+    public float stuckTime = 1f;
+
+    [Tooltip("Seconds of aiming before the shot: the warning. Breaking line of sight or hiding cancels it.")]
+    public float aimTime = 1f;
+
+    [Tooltip("Chance (0..1) the shot hits.")]
+    [Range(0f, 1f)]
+    public float hitChance = 1f;
+
+    [Tooltip("Seconds before it can aim again after a miss or a cancelled shot.")]
+    public float shootCooldown = 1.5f;
+
+    [Tooltip("Show a red laser from the gun to the dog while aiming (the warning).")]
+    public bool showAimLaser = true;
+
+    [Tooltip("The gun's renderer: the shot, flash and laser start at its tip. Empty = from the eyes.")]
+    public Renderer gunRenderer;
+
+    [Tooltip("Gunshot sound. Empty = a generated one.")]
+    public AudioClip gunshotClip;
+
+    // ============================================================
     // NAVMESH
     // ============================================================
     [Header("NAVMESH")]
@@ -181,6 +241,16 @@ public class Stalker : MonoBehaviour
     public event System.Action<State> OnStateChanged;
     public event System.Action OnCaughtDog;
 
+    /// <summary>Raised when an inspection ends: true = fooled (walks away), false = saw through it (kills the dog).</summary>
+    public event System.Action<bool> OnInspectEnded;
+
+    /// <summary>Aiming at the dog (the shot comes after aimTime unless the dog breaks line of sight).</summary>
+    public bool IsAiming { get; private set; }
+
+    /// <summary>Raised when it starts aiming, and when it fires (true = hit).</summary>
+    public event System.Action OnAim;
+    public event System.Action<bool> OnShot;
+
     /// <summary>Raised when it hears a bark (the bark's position). Used for the dog's "instinct" feedback.</summary>
     public event System.Action<Stalker, Vector3> OnHeardBark;
 
@@ -194,6 +264,13 @@ public class Stalker : MonoBehaviour
     private DogHiding _hiding;
     private DogEscape _escape;
     private DogCrouch _crouch;
+    private DogPlayDead _playDead;
+    private int _fooledByDrop = -1;   // DropCount of the play-dead that fooled it (ignored while the dog keeps lying)
+    private bool _inspectSawDrop;
+    private bool _inspectArrived;
+    private float _inspectEnd;
+    private float _inspectGiveUp;
+    private Vector3 _inspectSpot;
 
     private Vector3 _home;
     private Quaternion _homeRotation;
@@ -203,6 +280,15 @@ public class Stalker : MonoBehaviour
     private float _awareness;      // 0..1, chase starts at 1
     private float _graceUntil;
     private float _blockedTimer;
+    private float _unreachableTimer;
+    private float _stuckTimer;
+    private float _nextReachCheck;
+    private bool _dogUnreachable;
+    private float _shootReadyTime;
+    private NavMeshPath _reachPath;
+    private LineRenderer _laser;
+    private Light _flash;
+    private AudioSource _gunAudio;
 
     private int _patrolIndex;
     private float _waitUntil;
@@ -230,6 +316,7 @@ public class Stalker : MonoBehaviour
             _hiding = target.GetComponent<DogHiding>();
             _escape = target.GetComponent<DogEscape>();
             _crouch = target.GetComponent<DogCrouch>();
+            _playDead = target.GetComponent<DogPlayDead>();
         }
 
         _home = transform.position;
@@ -283,7 +370,7 @@ public class Stalker : MonoBehaviour
 
     private void Update()
     {
-        if (!_ready || target == null || CurrentState == State.Caught)
+        if (!_ready || target == null || CurrentState == State.Caught || IsAiming)
             return;
 
         float dt = Time.deltaTime;
@@ -295,6 +382,7 @@ public class Stalker : MonoBehaviour
             case State.Investigate: UpdateInvestigate(); break;
             case State.Chase: UpdateChase(dt); break;
             case State.Search: UpdateSearch(); break;
+            case State.Inspect: UpdateInspect(dt); break;
         }
     }
 
@@ -305,10 +393,27 @@ public class Stalker : MonoBehaviour
     private bool DogEscaping => _escape != null && _escape.IsEscaping;
     private Vector3 DogCenter => target.transform.position + Vector3.up * 0.3f;
     private Vector3 Eye => transform.position + Vector3.up * eyeHeight;
+    private bool DogPlayingDead => reactToPlayDead && _playDead != null && _playDead.enabled && _playDead.IsPlayingDead;
 
     private void UpdateSenses(float dt)
     {
         bool ignore = Time.time < _graceUntil || target.IsDead || DogHidden || DogEscaping;
+
+        // Playing dead: a body it already inspected is ignored; a new one gets inspected. A still body makes no noise.
+        if (DogPlayingDead)
+        {
+            if (_fooledByDrop == _playDead.DropCount)
+            {
+                CanSeeTarget = false;
+                _awareness = 0f;
+                return;
+            }
+            CanSeeTarget = !ignore && SeesDog();
+            if (CanSeeTarget && CurrentState != State.Inspect)
+                EnterInspect();
+            return;
+        }
+
         CanSeeTarget = !ignore && SeesDog();
 
         if (CanSeeTarget)
@@ -499,6 +604,8 @@ public class Stalker : MonoBehaviour
         EndLookAround();
         _agent.speed = chaseSpeed;
         _blockedTimer = 0f;
+        _unreachableTimer = 0f;
+        _stuckTimer = 0f;
         _awareness = 1f;
     }
 
@@ -511,9 +618,16 @@ public class Stalker : MonoBehaviour
         GoTo(LastKnownPosition);
 
         // Catch.
-        if (tracking && !target.IsDead && FlatDistance(transform.position, target.transform.position) <= catchDistance && HasLineOfSight())
+        if (tracking && !target.IsDead && !DogPlayingDead && FlatDistance(transform.position, target.transform.position) <= catchDistance && HasLineOfSight())
         {
             StartCoroutine(CatchRoutine());
+            return;
+        }
+
+        // In sight but out of reach (on a ledge, behind obstacles): shoot.
+        if (canShoot && UpdateShootCheck(dt, tracking))
+        {
+            StartCoroutine(ShootRoutine());
             return;
         }
 
@@ -624,7 +738,12 @@ public class Stalker : MonoBehaviour
         FaceTowards(target.transform.position);
         target.Die();
         OnCaughtDog?.Invoke();
+        yield return AfterKill();
+    }
 
+    /// <summary>Shared by the catch and the shot: hold, fade, respawn the dog, back to patrol.</summary>
+    private IEnumerator AfterKill()
+    {
         yield return new WaitForSeconds(caughtHoldTime);
         yield return Fade(1f);
 
@@ -642,6 +761,287 @@ public class Stalker : MonoBehaviour
         EnterPatrol();
 
         yield return Fade(0f);
+    }
+
+    // ============================================================
+    // PLAY DEAD: INSPECT
+    // ============================================================
+    private void EnterInspect()
+    {
+        // Saw it drop: it was in sight just before the drop (e.g. mid-chase).
+        float dropTime = Time.time - _playDead.TimePlayingDead;
+        _inspectSawDrop = _lastSeenTime >= dropTime - sawDropWindow;
+
+        if (IsAiming)
+            UpdateLaser(-1f);
+        SetState(State.Inspect);
+        EndLookAround();
+        _agent.isStopped = false;
+        _agent.speed = searchSpeed;
+        _inspectArrived = false;
+        _inspectGiveUp = Time.time + 10f;
+        LastKnownPosition = target.transform.position;
+
+        // Stand inspectDistance away, on its own side of the body.
+        Vector3 away = transform.position - target.transform.position;
+        away.y = 0f;
+        _inspectSpot = target.transform.position + (away.sqrMagnitude > 0.01f ? away.normalized : -target.transform.forward) * inspectDistance;
+        GoTo(_inspectSpot);
+    }
+
+    private void UpdateInspect(float dt)
+    {
+        if (target.IsDead || DogHidden || DogEscaping)
+        {
+            EnterPatrol();
+            return;
+        }
+
+        // It got up in front of it.
+        if (!DogPlayingDead)
+        {
+            EndLookAround();
+            Log("The dog got up!");
+            EnterChase();
+            return;
+        }
+
+        float distance = FlatDistance(transform.position, target.transform.position);
+        if (!_inspectArrived)
+        {
+            bool cantGetCloser = !_agent.pathPending && _agent.pathStatus != NavMeshPathStatus.PathComplete && _agent.remainingDistance < 0.6f;
+            if (Arrived() || distance <= inspectDistance + 0.3f || cantGetCloser || Time.time >= _inspectGiveUp)
+            {
+                _inspectArrived = true;
+                _agent.ResetPath();
+                _agent.updateRotation = false;
+                _inspectEnd = Time.time + inspectTime;
+            }
+            return;
+        }
+
+        TurnTowards(target.transform.position, dt);
+        if (Time.time < _inspectEnd)
+            return;
+
+        EndLookAround();
+        if (_inspectSawDrop && Random.value < seeThroughChance)
+        {
+            Log("Not fooled");
+            OnInspectEnded?.Invoke(false);
+            if (canShoot)
+            {
+                PlayShotEffects();
+                OnShot?.Invoke(true);
+            }
+            SetState(State.Caught);
+            _agent.isStopped = true;
+            target.Die();
+            OnCaughtDog?.Invoke();
+            StartCoroutine(AfterKill());
+            return;
+        }
+
+        Log("Fooled: the dog looks dead");
+        _fooledByDrop = _playDead.DropCount;
+        OnInspectEnded?.Invoke(true);
+        _awareness = 0f;
+        EnterPatrol();
+    }
+
+    // ============================================================
+    // RANGED ATTACK
+    // ============================================================
+    /// <summary>True when it should start aiming: dog in sight and range, and unreachable or it is stuck.</summary>
+    private bool UpdateShootCheck(float dt, bool tracking)
+    {
+        float distance = Vector3.Distance(transform.position, target.transform.position);
+        if (!tracking || !CanSeeTarget || target.IsDead || DogPlayingDead || Time.time < _shootReadyTime || distance > shootRange)
+        {
+            _unreachableTimer = 0f;
+            _stuckTimer = 0f;
+            return false;
+        }
+
+        // Can the agent walk right up to the dog? (Checked a few times a second.)
+        if (Time.time >= _nextReachCheck)
+        {
+            _nextReachCheck = Time.time + 0.25f;
+            _reachPath ??= new NavMeshPath();
+            _dogUnreachable = true;
+            if (_agent.isOnNavMesh &&
+                NavMesh.SamplePosition(target.transform.position, out NavMeshHit hit, 1f, NavMesh.AllAreas) &&
+                FlatDistance(hit.position, target.transform.position) < catchDistance &&
+                NavMesh.CalculatePath(transform.position, hit.position, NavMesh.AllAreas, _reachPath))
+                _dogUnreachable = _reachPath.status != NavMeshPathStatus.PathComplete;
+        }
+        _unreachableTimer = _dogUnreachable ? _unreachableTimer + dt : 0f;
+
+        // Stuck: it barely moves although the dog is out of catch range (blocked by obstacles or other agents).
+        // A dog that simply outruns it is not "stuck": it is still running.
+        bool barelyMoving = _agent.velocity.sqrMagnitude < 0.3f * 0.3f;
+        _stuckTimer = barelyMoving && distance > catchDistance ? _stuckTimer + dt : 0f;
+
+        return _unreachableTimer >= unreachableTime || _stuckTimer >= stuckTime;
+    }
+
+    private IEnumerator ShootRoutine()
+    {
+        IsAiming = true;
+        _unreachableTimer = 0f;
+        _stuckTimer = 0f;
+        _agent.isStopped = true;
+        _agent.ResetPath();
+        EndLookAround();
+        _agent.updateRotation = false;
+        OnAim?.Invoke();
+        Log("Aiming at the dog");
+
+        bool cancelled = false;
+        for (float t = 0f; t < aimTime; t += Time.deltaTime)
+        {
+            if (target.IsDead || DogHidden || DogEscaping || DogPlayingDead || !HasLineOfSight())
+            {
+                cancelled = true;
+                break;
+            }
+            TurnTowards(target.transform.position, Time.deltaTime);
+            UpdateLaser(Mathf.Clamp01(t / aimTime));
+            yield return null;
+        }
+        UpdateLaser(-1f);
+
+        if (!cancelled)
+        {
+            bool hit = Random.value <= hitChance && HasLineOfSight();
+            PlayShotEffects();
+            OnShot?.Invoke(hit);
+            Log(hit ? "Shot the dog" : "Missed");
+            if (hit)
+            {
+                IsAiming = false;
+                _agent.updateRotation = true;
+                SetState(State.Caught);
+                target.Die();
+                OnCaughtDog?.Invoke();
+                yield return AfterKill();
+                yield break;
+            }
+            yield return new WaitForSeconds(0.25f);
+        }
+
+        _shootReadyTime = Time.time + shootCooldown;
+        IsAiming = false;
+        _agent.updateRotation = true;
+        _agent.isStopped = false;
+    }
+
+    private void TurnTowards(Vector3 position, float dt)
+    {
+        Vector3 direction = position - transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.001f)
+            return;
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(direction), turnSpeed * dt);
+    }
+
+    /// <summary>Tip of the gun: the end of its bounds facing the dog (or the eyes without a gun).</summary>
+    private Vector3 Muzzle()
+    {
+        if (gunRenderer == null)
+            return Eye;
+        Bounds b = gunRenderer.bounds;
+        Vector3 toDog = (DogCenter - b.center).normalized;
+        return b.center + toDog * Mathf.Max(b.extents.x, b.extents.y, b.extents.z);
+    }
+
+    /// <summary>amount 0..1 fades the laser in; negative hides it.</summary>
+    private void UpdateLaser(float amount)
+    {
+        if (!showAimLaser)
+            return;
+        if (_laser == null)
+        {
+            var go = new GameObject("AimLaser");
+            go.transform.SetParent(transform, false);
+            _laser = go.AddComponent<LineRenderer>();
+            _laser.positionCount = 2;
+            _laser.useWorldSpace = true;
+            _laser.widthMultiplier = 0.012f;
+            _laser.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _laser.receiveShadows = false;
+            _laser.material = new Material(Shader.Find("Sprites/Default"));
+        }
+
+        _laser.enabled = amount >= 0f;
+        if (!_laser.enabled)
+            return;
+        var color = new Color(1f, 0.08f, 0.05f, Mathf.Lerp(0.15f, 0.9f, amount));
+        _laser.startColor = color;
+        _laser.endColor = color;
+        _laser.SetPosition(0, Muzzle());
+        _laser.SetPosition(1, DogCenter);
+    }
+
+    private void PlayShotEffects()
+    {
+        Vector3 muzzle = Muzzle();
+
+        if (_flash == null)
+        {
+            var go = new GameObject("MuzzleFlash");
+            go.transform.SetParent(transform, false);
+            _flash = go.AddComponent<Light>();
+            _flash.type = LightType.Point;
+            _flash.color = new Color(1f, 0.75f, 0.4f);
+            _flash.range = 6f;
+            _flash.intensity = 8f;
+            _flash.enabled = false;
+        }
+        _flash.transform.position = muzzle;
+        StartCoroutine(FlashRoutine());
+
+        if (_gunAudio == null)
+        {
+            _gunAudio = gameObject.AddComponent<AudioSource>();
+            _gunAudio.playOnAwake = false;
+            _gunAudio.spatialBlend = 0.8f;
+            _gunAudio.maxDistance = 60f;
+        }
+        _gunAudio.PlayOneShot(gunshotClip != null ? gunshotClip : GeneratedGunshot());
+    }
+
+    private IEnumerator FlashRoutine()
+    {
+        _flash.enabled = true;
+        yield return new WaitForSeconds(0.06f);
+        _flash.enabled = false;
+    }
+
+    private static AudioClip _generatedGunshot;
+
+    /// <summary>Short noise burst with a fast decay and a low thump: a placeholder gunshot.</summary>
+    private static AudioClip GeneratedGunshot()
+    {
+        if (_generatedGunshot != null)
+            return _generatedGunshot;
+        const int rate = 44100;
+        int length = (int)(rate * 0.45f);
+        var data = new float[length];
+        var random = new System.Random(7);
+        float low = 0f;
+        for (int i = 0; i < length; i++)
+        {
+            float t = (float)i / rate;
+            float noise = (float)(random.NextDouble() * 2.0 - 1.0);
+            low = Mathf.Lerp(low, noise, 0.08f);
+            float crack = noise * Mathf.Exp(-t * 38f);
+            float boom = low * 3f * Mathf.Exp(-t * 9f) + Mathf.Sin(t * 2f * Mathf.PI * 70f) * 0.5f * Mathf.Exp(-t * 14f);
+            data[i] = Mathf.Clamp((crack * 0.7f + boom) * 0.8f, -1f, 1f);
+        }
+        _generatedGunshot = AudioClip.Create("Gunshot_Generated", length, 1, rate, false);
+        _generatedGunshot.SetData(data, 0);
+        return _generatedGunshot;
     }
 
     // ============================================================

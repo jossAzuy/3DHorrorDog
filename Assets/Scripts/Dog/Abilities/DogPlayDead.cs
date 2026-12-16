@@ -55,6 +55,9 @@ public class DogPlayDead : MonoBehaviour
     /// <summary>Seconds since the dog dropped (0 when not playing dead).</summary>
     public float TimePlayingDead => IsPlayingDead ? Time.time - _startTime : 0f;
 
+    /// <summary>How many times the dog has dropped: tells enemies one play-dead from the next.</summary>
+    public int DropCount { get; private set; }
+
     /// <summary>The breathing amount right now (0..1), e.g. for a close enemy to notice.</summary>
     public float BreathAmount { get; private set; }
 
@@ -172,6 +175,7 @@ public class DogPlayDead : MonoBehaviour
         IsPlayingDead = true;
         _dog.IsPlayingDead = true;
         _startTime = Time.time;
+        DropCount++;
         _breathPhase = 0f;
         BreathAmount = 0f;
         if (_animator != null)
