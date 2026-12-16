@@ -121,6 +121,7 @@ public static class EnemySoldierSetup
         var ai = root.AddComponent<Stalker>();
         ai.eyeHeight = 1.65f;
         ai.canShoot = true; // shoots when it sees the dog but can't reach it
+        ai.shootWhileChasing = true; // and fires inaccurate bursts while chasing (untick on the prefab to compare)
         root.AddComponent<EnemySoldierAnimator>();
 
         // Model: the pack's male rifle soldier, unpacked, demo script and unused weapons removed.
@@ -163,7 +164,8 @@ public static class EnemySoldierSetup
     }
 
     // ============================================================
-    // ANIMATOR: Base (idle / walk / run by Speed), Rifle Arms (hold pose), Aim (upper body, weight set by script)
+    // ANIMATOR: Base (idle / walk / run by Speed), Rifle Arms (hold pose), Aim (upper body, weight set by script;
+    // its Shoot state plays the recoil of each shot)
     // ============================================================
     private static AnimatorController BuildController()
     {
@@ -198,14 +200,22 @@ public static class EnemySoldierSetup
         locomotion.speedParameter = "AnimRate";
 
         AddPoseLayer(controller, "Rifle Arms", ArmsMask, Clip("Masked Poses/HumanM@WeaponHold_Rifle01"), 1f);
-        AddPoseLayer(controller, "Aim", UpperMask, Clip("Male/Combat/Rifle/HumanM@Rifle_Aim01"), 0f);
+        AnimatorStateMachine aim = AddPoseLayer(controller, "Aim", UpperMask, Clip("Male/Combat/Rifle/HumanM@Rifle_Aim01"), 0f);
+
+        // One shot with recoil, played from the start on every shot (EnemySoldierAnimator), then back to aiming.
+        AnimatorState shoot = aim.AddState("Shoot");
+        shoot.motion = Clip("Male/Combat/Rifle/HumanM@Rifle_Aim01_Shoot01");
+        AnimatorStateTransition back = shoot.AddTransition(aim.defaultState);
+        back.hasExitTime = true;
+        back.exitTime = 0.85f;
+        back.duration = 0.1f;
 
         AssetDatabase.SaveAssets();
         AssetDatabase.ImportAsset(ControllerPath, ImportAssetOptions.ForceUpdate);
         return AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
     }
 
-    private static void AddPoseLayer(AnimatorController controller, string name, string maskPath, Motion motion, float weight)
+    private static AnimatorStateMachine AddPoseLayer(AnimatorController controller, string name, string maskPath, Motion motion, float weight)
     {
         var layer = new AnimatorControllerLayer
         {
@@ -219,6 +229,7 @@ public static class EnemySoldierSetup
         controller.AddLayer(layer);
         AnimatorState state = layer.stateMachine.AddState(name);
         state.motion = motion;
+        return layer.stateMachine;
     }
 
     /// <summary>The clip inside an FBX of the pack (path under Animations, without extension).</summary>

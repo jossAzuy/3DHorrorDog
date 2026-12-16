@@ -5,7 +5,8 @@ using UnityEngine.AI;
 /// Drives the enemy soldier's animator from its NavMeshAgent and Stalker AI:
 /// - "Speed" (idle 0 / walk / run in the blend tree) from the agent's actual speed,
 /// - "AnimRate" slows the walk cycle below the clip's natural walking speed so the feet don't slide,
-/// - the "Aim" layer raises the rifle while chasing, catching or inspecting a dog playing dead, and lowers it otherwise.
+/// - the "Aim" layer raises the rifle while chasing, catching or inspecting a dog playing dead, and lowers it otherwise;
+///   each shot plays its "Shoot" state (recoil) from the start.
 /// The AI moves the agent; root motion is off.
 /// </summary>
 public class EnemySoldierAnimator : MonoBehaviour
@@ -34,6 +35,7 @@ public class EnemySoldierAnimator : MonoBehaviour
 
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
     private static readonly int AnimRateHash = Animator.StringToHash("AnimRate");
+    private static readonly int ShootStateHash = Animator.StringToHash("Shoot");
 
     private NavMeshAgent _agent;
     private Stalker _ai;
@@ -51,6 +53,24 @@ public class EnemySoldierAnimator : MonoBehaviour
             animator.applyRootMotion = false;
             _aimLayer = animator.GetLayerIndex("Aim");
         }
+    }
+
+    private void OnEnable()
+    {
+        if (_ai != null)
+            _ai.OnShot += PlayRecoil;
+    }
+
+    private void OnDisable()
+    {
+        if (_ai != null)
+            _ai.OnShot -= PlayRecoil;
+    }
+
+    private void PlayRecoil(bool hit)
+    {
+        if (animator != null && _aimLayer >= 0 && animator.HasState(_aimLayer, ShootStateHash))
+            animator.Play(ShootStateHash, _aimLayer, 0f);
     }
 
     private void Update()
