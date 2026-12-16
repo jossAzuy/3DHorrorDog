@@ -328,6 +328,14 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Rescue test level `Assets/Scenes/CombatZone_Greybox.unity`: **Tools > Combat Zone Greybox > Build Scene** (build
   from Neighborhood_Greybox; copies its Dog/camera/light/volume; overwrites the scene). 48 x 44 m: safe zone with the
   extraction pad (SW, dog spawn), rubble street with wrecks/barricade, ruins, tank-trap yard; soldier in the NE ruin.
+- **Hiding** (DogHiding enabled on the Dog, E): **Tools > Combat Zone Greybox > Add Hiding Spots**
+  (`Editor/CombatZoneHidingSpots.cs`) (re)creates the `HidingSpots` group without rebuilding the level: 10 spots.
+  In the wounded soldier's building: a blue desk and open crate in each room, a van wreck by the west door, the
+  truck wreck to the south; elsewhere: hide under Wreck_A/B/C, desk in the west ruin. Wrecks reuse the level's
+  geometry (spot object only). The tool checks that props don't overlap the level and exits are clear.
+  Tested 2026-12-16: patrol loop, drag route and all spots still reachable; seen hiding -> pulled out; unseen ->
+  the search checks the 2 nearest spots (find chance from the profile). Rebuilding the level removes the group:
+  run the menu again.
 - `ExtractionPoint`: body's grip point inside the radius -> dog lets go, body locked, "SOLDIER EXTRACTED";
   objective line at the top of the screen. Notes: `Docs/CombatZone.md`.
 
