@@ -51,7 +51,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 ## Scripts layout (`Assets/Scripts/`)
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
 - `Dog/Abilities`: DogBark, DogSmell, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
-- `Camera`: ThirdPersonCamera. `Enemies`: Stalker. `UI`: ThreatFeedback.
+- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, EnemySoldierAnimator. `UI`: ThreatFeedback.
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
 - New scripts go in the matching folder. Move scripts **inside Unity** (or with their `.meta`), never alone: the `.meta`
@@ -146,6 +146,34 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - **Tools > Stalker > Add To Open Scene** places the prefab (`Assets/Enemies/Stalker/`); both greybox scenes have one
   (rebuilding a greybox removes it). Notes: `Docs/StalkerEnemy.md`.
 
+### Enemy soldier (Enemies/EnemySoldierAnimator.cs + Editor/EnemySoldierSetup.cs)  (prototype, CombatZone_Greybox)
+- Red enemy to test the dog's mechanics against: the **Stalker AI** (patrol, hearing, sight, chase, search, catch;
+  already reacts to crouch, bark, hiding) on the male rifle soldier from **Human Soldier Animations FREE**
+  (Kevin Iglesias, imported to `Assets/Kevin Iglesias/`). Prefab + materials + controller in `Assets/Enemies/Soldier/`.
+- Body and helmet use `EnemySoldier_Red` (URP Lit, the pack's palette tinted red); the rifle `EnemySoldier_Weapon`.
+  The pack's own materials use a Built-in shader (pink in URP) and are not used.
+- Patrols 4 points around the wounded soldier's building (`EnemySoldier_Patrol`: back room next to the soldier,
+  front room, outside the west door, south-west corner), 1.3 m/s, chases at 4. Catching the dog kills it (respawn).
+- `EnemySoldier.controller`: Base = idle / walk / run blend on `Speed` (thresholds 0 / 1.9 / 3.8 = the clips' real
+  speeds), `AnimRate` slows the walk clip below 1.9 m/s so the feet don't slide; `Rifle Arms` layer (arms mask) holds
+  the rifle; `Aim` layer (upper body) raises it while chasing/catching (weight set by EnemySoldierAnimator).
+- **Tools > Enemy Soldier > Add To Open Scene** (replaces an existing one) / **Rebuild Prefab**. The builder reuses the
+  controller asset: deleting and recreating it breaks the prefab's reference.
+- **Shooting** (Stalker `canShoot`, on for the soldier, off for the old Stalker): while chasing, with the dog in sight
+  and within `shootRange` (15 m), if the dog is unreachable (no complete NavMesh path to it, e.g. on a ledge or ramp)
+  for `unreachableTime` (0.4 s) or the soldier is stuck (barely moving) for `stuckTime` (1 s), it stops, turns and aims
+  for `aimTime` (1 s) with a red laser (the warning), then fires (muzzle flash light + generated gunshot, or
+  `gunshotClip`). Hit (`hitChance` 1) = same death/fade/respawn as a catch. Breaking line of sight, hiding or escaping
+  during the aim cancels it (`shootCooldown` 1.5 s). A dog that just outruns it in the open is not "stuck".
+  Hooks: `IsAiming`, `OnAim`, `OnShot(hit)`. Gun tip = end of `gunRenderer`'s bounds toward the dog.
+- **Play dead reactions** (Stalker `reactToPlayDead`, both enemies): never catches or shoots a dog playing dead
+  (an aim in progress is cancelled). On seeing it lying (chase, patrol or search) it enters **Inspect**: walks to
+  `inspectDistance` (2 m), stops, faces and aims at the body for `inspectTime` (3 s). Dog gets up during it = chase
+  (at 2 m, usually caught). Stays down = **fooled**: back to patrol, ignores the body as long as the dog keeps lying
+  (per drop: `DogPlayDead.DropCount`). If it **saw the drop** (dog in sight up to `sawDropWindow` 0.5 s before it)
+  there is `seeThroughChance` (0.25) it isn't fooled and kills the dog (shoots if it can). A body found without
+  seeing the drop always fools it. Event `OnInspectEnded(fooled)`. ThreatFeedback shows Inspect as amber.
+
 ### DogBark.cs + ThreatFeedback.cs  (prototype, only on the Dog in Neighborhood_Greybox)
 - **Left mouse** = bark (2 s cooldown, not while hidden/escaping unless `canBarkWhileHidden`). Static event
   `DogBark.OnBark(position, range)`, range 20 m through walls. Sound `Assets/Audio/bark.wav` (generated at runtime if
@@ -209,8 +237,8 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   rise (~1.1 cm, `breathRate` 0.35/s, Perlin `breathVariation`); head and legs stay still. `BreathAmount` is public.
 - `DogController.IsPlayingDead` (separate from `IsDead`): no move/jump/sit/actions/blink; bark, sniff, hide, escape,
   drag, crouch and tail wag all check it. A real `Die()` while playing dead takes over.
-- For enemies later (not used yet): `IsPlayingDead`, `TimePlayingDead`, `BreathAmount`, `OnPlayDeadStart/End`.
-  Idea: being seen dropping, or a close look at the breathing, could give the trick away.
+- Enemies react to it (Stalker Inspect state, see Enemy soldier). Hooks: `IsPlayingDead`, `TimePlayingDead`,
+  `DropCount`, `BreathAmount` (unused so far), `OnPlayDeadStart/End`.
 - **Pending (user feedback 2026-12-15):** the mechanic works in general; the user has a few details to polish
   later (not listed yet). Ask before changing its feel.
 
