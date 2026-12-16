@@ -95,6 +95,7 @@ public class DogBark : MonoBehaviour
     private DogController _dog;
     private DogHiding _hiding;
     private DogEscape _escape;
+    private DogDrag _drag;
     private AudioSource _audio;
     private static AudioClip _generatedClip;
 
@@ -115,6 +116,7 @@ public class DogBark : MonoBehaviour
         _dog = GetComponent<DogController>();
         _hiding = GetComponent<DogHiding>();
         _escape = GetComponent<DogEscape>();
+        _drag = GetComponent<DogDrag>();
 
         _audio = gameObject.AddComponent<AudioSource>();
         _audio.playOnAwake = false;
@@ -141,6 +143,8 @@ public class DogBark : MonoBehaviour
             return false;
         if (_escape != null && _escape.IsEscaping)
             return false;
+        if (_drag != null && _drag.IsDragging)
+            return false; // mouth full: it's holding the collar
         if (_hiding != null && _hiding.IsTransitioning)
             return false;
         if (_hiding != null && _hiding.IsHidden)
