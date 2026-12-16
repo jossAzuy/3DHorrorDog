@@ -1,18 +1,27 @@
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-/// Builds the placeholder wounded soldier (blocks + physics, like a simple ragdoll) as a prefab and places it.
+/// Builds the wounded soldier as a prefab and places it: the Kevin Iglesias "Human Soldier Animations FREE" male soldier
+/// (green material, no weapon) with a full ragdoll (Unity's Ragdoll Wizard: hips, chest, head, upper/lower arms and legs),
+/// lying on its back, head toward +Z. The dog grabs the collar (on the chest body) and the rest of the body trails behind.
 /// Tools > Wounded Soldier > Add To Open Scene: places it 3 m in front of the dog (builds the prefab if missing).
 /// Tools > Wounded Soldier > Rebuild Prefab: overwrites the prefab in place (scenes keep their link).
-/// The body lies on its back along +Z (head at +Z). Torso, hips and legs are Rigidbodies joined with
-/// CharacterJoints, so the hips and legs trail behind when the dog drags it by the collar.
 /// </summary>
 public static class WoundedSoldierSetup
 {
     private const string Folder = "Assets/Characters/WoundedSoldier";
     private const string PrefabPath = Folder + "/WoundedSoldier.prefab";
+
+    private const string Pack = "Assets/Kevin Iglesias/Human Animations";
+    private const string SourcePrefab = Pack + "/Unity Demo Scenes/Human Soldier Animations/Prefabs/SoldierRifleM.prefab";
+    private const string Palette = Pack + "/Textures/HumanAnimations_ColorPalette.png";
+
+    private const float TotalMass = 65f;      // kg, split over the 11 bodies by the Ragdoll Wizard
+    private const float ArmsDown = 35f;       // degrees the arms are lowered from the T-pose (inside the joint limits)
+    private const float HipsZ = -0.45f;       // where the hips lie (the collar ends up near z 0.3, as with the old block body)
 
     [MenuItem("Tools/Wounded Soldier/Add To Open Scene")]
     public static void AddToOpenScene()
@@ -44,43 +53,112 @@ public static class WoundedSoldierSetup
     {
         EnsureFolder();
 
-        Material uniform = GetMaterial("Soldier_Uniform", new Color(0.36f, 0.4f, 0.26f));
-        Material gear = GetMaterial("Soldier_Gear", new Color(0.22f, 0.24f, 0.18f));
-        Material skin = GetMaterial("Soldier_Skin", new Color(0.72f, 0.56f, 0.45f));
-        Material boots = GetMaterial("Soldier_Boots", new Color(0.12f, 0.1f, 0.09f));
-        Material blood = GetMaterial("Soldier_Blood", new Color(0.35f, 0.04f, 0.03f));
+        var palette = AssetDatabase.LoadAssetAtPath<Texture2D>(Palette);
+        Material green = GetMaterial("WoundedSoldier_Green", new Color(0.2f, 0.42f, 0.15f), palette);
         PhysicsMaterial cloth = GetPhysicsMaterial();
 
         var root = new GameObject("WoundedSoldier");
 
-        // Torso (the part the dog pulls), lying on its back.
-        GameObject torso = Part("Torso", root.transform, new Vector3(0f, 0.13f, 0f), new Vector3(0.44f, 0.24f, 0.62f), uniform, cloth);
-        Rigidbody torsoBody = Body(torso, 25f);
-        Block("Vest", torso.transform, new Vector3(0f, 0.04f, 0.02f), new Vector3(0.48f, 0.22f, 0.5f), gear);
-        Block("Wound", torso.transform, new Vector3(0.1f, 0.155f, -0.12f), new Vector3(0.14f, 0.01f, 0.12f), blood);
-        Block("Arm_L", torso.transform, new Vector3(-0.29f, -0.02f, -0.04f), new Vector3(0.11f, 0.11f, 0.58f), uniform);
-        Block("Arm_R", torso.transform, new Vector3(0.29f, -0.02f, -0.04f), new Vector3(0.11f, 0.11f, 0.58f), uniform);
-        Block("Head", torso.transform, new Vector3(0f, -0.01f, 0.43f), new Vector3(0.2f, 0.2f, 0.22f), skin);
-        Block("Helmet", torso.transform, new Vector3(0f, 0.01f, 0.47f), new Vector3(0.26f, 0.24f, 0.2f), gear);
+        // Model: the pack's male soldier, unpacked, without its demo script and weapons.
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePrefab);
+        if (source == null)
+        {
+            Object.DestroyImmediate(root);
+            Debug.LogError("[WoundedSoldier] Soldier model not found: " + SourcePrefab);
+            return null;
+        }
+        var model = (GameObject)PrefabUtility.InstantiatePrefab(source);
+        PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        model.name = "Model";
+        model.transform.SetParent(root.transform, false);
+        model.transform.localPosition = Vector3.zero;
+        model.transform.localRotation = Quaternion.identity;
 
+        foreach (MonoBehaviour script in model.GetComponentsInChildren<MonoBehaviour>(true))
+            if (script != null && script.GetType().Namespace == "KevinIglesias")
+                Object.DestroyImmediate(script);
+        foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r == null)
+                continue;
+            bool weapon = r.name.Contains("Rifle") || r.name.Contains("Gun") || r.name.Contains("Bazooka");
+            if (weapon && r.transform.childCount == 0)
+            {
+                Object.DestroyImmediate(r.gameObject);
+                continue;
+            }
+            var mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+                mats[i] = green;
+            r.sharedMaterials = mats;
+        }
+
+        // Ragdoll, built on the standing T-pose (the wizard's axes assume it).
+        var animator = model.GetComponent<Animator>();
+        bool built;
+        try
+        {
+            built = BuildRagdoll(animator);
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError("[WoundedSoldier] Ragdoll failed: " + e.Message);
+            built = false;
+        }
+        if (!built)
+        {
+            Object.DestroyImmediate(root); // never leave the half-built body in the open scene
+            return null;
+        }
+
+        // Starting pose: arms lowered a little, then the whole body laid on its back, head toward +Z.
+        Transform leftArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        Transform rightArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        leftArm.RotateAround(leftArm.position, Vector3.forward, ArmsDown);
+        rightArm.RotateAround(rightArm.position, Vector3.forward, -ArmsDown);
+        model.transform.localRotation = Quaternion.LookRotation(Vector3.up, Vector3.forward); // front up, head +Z
+        Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+        model.transform.localPosition += new Vector3(-hips.position.x, 0f, HipsZ - hips.position.z);
+        Physics.SyncTransforms();
+        float lowest = float.MaxValue;
+        foreach (Collider c in model.GetComponentsInChildren<Collider>())
+            lowest = Mathf.Min(lowest, c.bounds.min.y);
+        model.transform.localPosition += Vector3.up * (0.005f - lowest);
+
+        // The animator would fight the physics: off (the ragdoll drives the bones).
+        animator.runtimeAnimatorController = null;
+        animator.enabled = false;
+
+        // Physics tuning: stable when yanked by the collar, slides a little on the ground.
+        foreach (Rigidbody body in model.GetComponentsInChildren<Rigidbody>())
+        {
+            body.linearDamping = 0.4f;
+            body.angularDamping = 1.5f;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            body.solverIterations = 16;
+            body.solverVelocityIterations = 4;
+        }
+        foreach (CharacterJoint joint in model.GetComponentsInChildren<CharacterJoint>())
+        {
+            joint.enableProjection = true;
+            joint.projectionDistance = 0.03f;
+            joint.projectionAngle = 8f;
+            joint.enablePreprocessing = false;
+        }
+        foreach (Collider c in model.GetComponentsInChildren<Collider>())
+            c.sharedMaterial = cloth;
+
+        // Grip point: the collar, at the base of the neck on the chest's front (facing up while he lies on his back).
+        Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+        Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck) ?? animator.GetBoneTransform(HumanBodyBones.Head);
         var collar = new GameObject("Collar (grip point)");
-        collar.transform.SetParent(torso.transform, false);
-        collar.transform.localPosition = new Vector3(0f, 0.11f, 0.29f);
-
-        // Hips and legs trail behind on joints.
-        GameObject hips = Part("Hips", root.transform, new Vector3(0f, 0.11f, -0.47f), new Vector3(0.4f, 0.2f, 0.3f), uniform, cloth);
-        Rigidbody hipsBody = Body(hips, 12f);
-        Joint(hips, torsoBody, new Vector3(0f, 0f, 0.15f), 25f);
-
-        GameObject legs = Part("Legs", root.transform, new Vector3(0f, 0.09f, -1.07f), new Vector3(0.36f, 0.16f, 0.9f), uniform, cloth);
-        Body(legs, 15f);
-        Joint(legs, hipsBody, new Vector3(0f, 0f, 0.45f), 35f);
-        Block("Boot_L", legs.transform, new Vector3(-0.09f, 0.05f, -0.47f), new Vector3(0.13f, 0.2f, 0.1f), boots);
-        Block("Boot_R", legs.transform, new Vector3(0.09f, 0.05f, -0.47f), new Vector3(0.13f, 0.2f, 0.1f), boots);
+        collar.transform.SetParent(chest, false);
+        collar.transform.position = Vector3.Lerp(chest.position, neck.position, 0.8f) + Vector3.up * 0.07f;
 
         var draggable = root.AddComponent<Draggable>();
         draggable.displayName = "soldier";
-        draggable.gripBody = torsoBody;
+        draggable.gripBody = chest.GetComponent<Rigidbody>();
         draggable.gripPoint = collar.transform;
 
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
@@ -91,59 +169,82 @@ public static class WoundedSoldierSetup
     }
 
     // ============================================================
-    // HELPERS
+    // RAGDOLL
     // ============================================================
-    private static GameObject Part(string name, Transform parent, Vector3 position, Vector3 size, Material material, PhysicsMaterial physics)
+    /// <summary>Runs Unity's Ragdoll Wizard (GameObject > 3D Object > Ragdoll...) on the humanoid's bones.</summary>
+    private static bool BuildRagdoll(Animator animator)
     {
-        var part = new GameObject(name);
-        part.transform.SetParent(parent, false);
-        part.transform.localPosition = position;
+        System.Type type = null;
+        foreach (Assembly assembly in System.AppDomain.CurrentDomain.GetAssemblies())
+            if (type == null && assembly.GetName().Name.StartsWith("UnityEditor"))
+                type = assembly.GetType("UnityEditor.RagdollBuilder");
+        MethodInfo create = type?.GetMethod("OnWizardCreate", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        if (animator == null || !animator.isHuman || create == null)
+        {
+            Debug.LogError("[WoundedSoldier] Can't build the ragdoll: " +
+                           (create == null ? "Unity's Ragdoll Wizard was not found in this Unity version." : "the model is not a humanoid."));
+            return false;
+        }
 
-        var collider = part.AddComponent<BoxCollider>();
-        collider.size = size;
-        collider.sharedMaterial = physics;
+        // Unity 6: a plain class (older versions: a ScriptableWizard).
+        object wizard = typeof(ScriptableObject).IsAssignableFrom(type)
+            ? ScriptableObject.CreateInstance(type)
+            : System.Activator.CreateInstance(type, true);
+        void Set(string field, object value) => type.GetField(field)?.SetValue(wizard, value);
+        Transform Bone(HumanBodyBones b) => animator.GetBoneTransform(b);
 
-        Block("Mesh", part.transform, Vector3.zero, size, material);
-        return part;
+        Set("pelvis", Bone(HumanBodyBones.Hips));
+        Set("leftHips", Bone(HumanBodyBones.LeftUpperLeg));
+        Set("leftKnee", Bone(HumanBodyBones.LeftLowerLeg));
+        Set("leftFoot", Bone(HumanBodyBones.LeftFoot));
+        Set("rightHips", Bone(HumanBodyBones.RightUpperLeg));
+        Set("rightKnee", Bone(HumanBodyBones.RightLowerLeg));
+        Set("rightFoot", Bone(HumanBodyBones.RightFoot));
+        Set("leftArm", Bone(HumanBodyBones.LeftUpperArm));
+        Set("leftElbow", Bone(HumanBodyBones.LeftLowerArm));
+        Set("rightArm", Bone(HumanBodyBones.RightUpperArm));
+        Set("rightElbow", Bone(HumanBodyBones.RightLowerArm));
+        Set("middleSpine", Bone(HumanBodyBones.Chest) ?? Bone(HumanBodyBones.Spine));
+        Set("head", Bone(HumanBodyBones.Head));
+        Set("totalMass", TotalMass);
+        Set("strength", 0f);
+        Set("flipForward", false);
+
+        try
+        {
+            // The wizard's own update step fills its bone list and axes (normally run while its window is open).
+            type.GetMethod("OnWizardUpdate", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.Invoke(wizard, null);
+            string error = type.GetProperty("errorString", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(wizard) as string;
+            if (!string.IsNullOrEmpty(error))
+            {
+                Debug.LogError("[WoundedSoldier] Ragdoll Wizard: " + error);
+                return false;
+            }
+            create.Invoke(wizard, null);
+        }
+        catch (TargetInvocationException e)
+        {
+            Debug.LogError("[WoundedSoldier] Ragdoll Wizard failed: " + e.InnerException?.Message);
+            return false;
+        }
+        finally
+        {
+            if (wizard is Object unityObject)
+                Object.DestroyImmediate(unityObject);
+        }
+
+        int bodies = animator.GetComponentsInChildren<Rigidbody>().Length;
+        if (bodies < 11)
+        {
+            Debug.LogError($"[WoundedSoldier] Ragdoll incomplete: {bodies} bodies (expected 11).");
+            return false;
+        }
+        return true;
     }
 
-    private static void Block(string name, Transform parent, Vector3 position, Vector3 size, Material material)
-    {
-        GameObject block = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        block.name = name;
-        Object.DestroyImmediate(block.GetComponent<Collider>());
-        block.transform.SetParent(parent, false);
-        block.transform.localPosition = position;
-        block.transform.localScale = size;
-        block.GetComponent<MeshRenderer>().sharedMaterial = material;
-    }
-
-    private static Rigidbody Body(GameObject part, float mass)
-    {
-        var body = part.AddComponent<Rigidbody>();
-        body.mass = mass;
-        body.linearDamping = 0.6f;
-        body.angularDamping = 3f;
-        body.interpolation = RigidbodyInterpolation.Interpolate;
-        body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-        return body;
-    }
-
-    /// <summary>Joint at 'anchor' (local to the part) to the part in front; bends up/down more than sideways.</summary>
-    private static void Joint(GameObject part, Rigidbody connected, Vector3 anchor, float bend)
-    {
-        var joint = part.AddComponent<CharacterJoint>();
-        joint.connectedBody = connected;
-        joint.anchor = anchor;
-        joint.axis = Vector3.right;       // bend like a waist / hip
-        joint.swingAxis = Vector3.up;     // a little sideways
-        joint.lowTwistLimit = new SoftJointLimit { limit = -bend };
-        joint.highTwistLimit = new SoftJointLimit { limit = bend };
-        joint.swing1Limit = new SoftJointLimit { limit = bend * 0.5f };
-        joint.swing2Limit = new SoftJointLimit { limit = 10f };
-        joint.enableProjection = true;
-    }
-
+    // ============================================================
+    // ASSETS
+    // ============================================================
     private static void EnsureFolder()
     {
         if (!AssetDatabase.IsValidFolder("Assets/Characters"))
@@ -152,18 +253,24 @@ public static class WoundedSoldierSetup
             AssetDatabase.CreateFolder("Assets/Characters", "WoundedSoldier");
     }
 
-    private static Material GetMaterial(string name, Color color)
+    /// <summary>URP Lit material: the pack's color palette tinted (keeps its light/dark areas), like the enemy's red.</summary>
+    private static Material GetMaterial(string name, Color color, Texture2D texture)
     {
         string path = $"{Folder}/{name}.mat";
         var material = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (material == null)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader shader = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null
+                ? UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline.defaultShader
+                : Shader.Find("Standard");
             material = new Material(shader);
             AssetDatabase.CreateAsset(material, path);
         }
-        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
         material.color = color;
+        if (material.HasProperty("_BaseMap"))
+            material.SetTexture("_BaseMap", texture);
+        if (material.HasProperty("_Smoothness"))
+            material.SetFloat("_Smoothness", 0.15f);
         EditorUtility.SetDirty(material);
         return material;
     }

@@ -262,7 +262,14 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   disabled on the Dog, Stalker and ScentTrail_Owner inactive) - re-enable them to combine.
 - Hooks: `DogController.ExternalReverseFacing` / `TravelForward` / `ExternalBlockJump` / `ScriptedMoveInput`,
   `ThirdPersonCamera.TargetYawOffset` (180 while dragging) and `IgnoreCollisionsWith`.
-- Placeholder soldier: block ragdoll (torso/hips/legs joints), Tools > Wounded Soldier. Notes: `Docs/SoldierDrag.md`.
+- Wounded soldier: the Kevin Iglesias male soldier (no rifle) in `WoundedSoldier_Green` (URP Lit, the pack's palette
+  tinted green) with a full ragdoll built by Unity's Ragdoll Wizard (11 bodies, 65 kg: hips, chest, head, upper/lower
+  arms and legs; CharacterJoints with projection). He starts lying on his back in the T-pose with the arms lowered 35 deg:
+  joint limits are measured from the starting pose, so a bent death-clip pose would let the joints over-bend. Grip =
+  the chest body, collar point at the base of the neck. Animator off (the physics drives the bones).
+  Tools > Wounded Soldier > Rebuild Prefab / Add To Open Scene. Unity 6's RagdollBuilder is a plain internal class:
+  the builder calls its `OnWizardUpdate` + `OnWizardCreate` by reflection (may need updating in a future Unity).
+  Tested: dragged 6.3 m with a turn, joints held (max gap 3 cm), never lost the grip. Notes: `Docs/SoldierDrag.md`.
 - The neighborhood Dog wears the war/medic vest (`SK_Chr_Attach_Vest_War_Labrador_01` on).
 
 ### Combat zone greybox (Scripts/Editor/CombatZoneGreyboxBuilder.cs + ExtractionPoint.cs)
