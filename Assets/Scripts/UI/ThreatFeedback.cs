@@ -173,10 +173,12 @@ public class ThreatFeedback : MonoBehaviour
         _chaseSource.playOnAwake = false;
         _chaseSource.loop = true;
         _chaseSource.spatialBlend = 0f;
+        GameAudio.Route(_chaseSource, AudioCategory.Music); // tension loop
 
         _instinctSource = gameObject.AddComponent<AudioSource>();
         _instinctSource.playOnAwake = false;
         _instinctSource.spatialBlend = 0f;
+        GameAudio.Route(_instinctSource, AudioCategory.UI); // instinct / chase-end cues
     }
 
     private void OnDisable()

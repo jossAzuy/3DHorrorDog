@@ -190,6 +190,7 @@ public class DogSmell : MonoBehaviour
         _audio = gameObject.AddComponent<AudioSource>();
         _audio.playOnAwake = false;
         _audio.spatialBlend = 0f;
+        GameAudio.Route(_audio, AudioCategory.Player);
 
         if (sniffClip == null)
             sniffClip = GetGeneratedClip();

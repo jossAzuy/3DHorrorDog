@@ -230,6 +230,7 @@ GameObject:
   - component: {fileID: 6832209968516941729}
   - component: {fileID: 8868896539643154363}
   - component: {fileID: 756624385410508768}
+  - component: {fileID: 637434969288567779}
   m_Layer: 0
   m_Name: EnemySoldier
   m_TagString: Untagged
@@ -311,6 +312,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Stalker
   target: {fileID: 0}
+  profile: {fileID: 0}
   patrolSpeed: 1.3
   searchSpeed: 2.2
   chaseSpeed: 4
@@ -339,6 +341,8 @@ MonoBehaviour:
   checkTime: 1.6
   findChance: 0.4
   searchDuration: 15
+  sweepPoints: 3
+  sweepDistance: {x: 3, y: 7}
   caughtHoldTime: 1.2
   caughtFadeTime: 0.8
   graceAfterRespawn: 4
@@ -394,6 +398,49 @@ MonoBehaviour:
   speedDamp: 0.12
   aimWhileChasing: 1
   aimBlendTime: 0.3
+--- !u!114 &637434969288567779
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 881192316394610183}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 798d87f595b259545a5553d31d89c662, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Footsteps
+  clips:
+  - {fileID: 8300000, guid: 86a3d23d95784ac43a6506fbb36e5d4d, type: 3}
+  - {fileID: 8300000, guid: 3784befd8f2ba0e49943b9c894e3751f, type: 3}
+  - {fileID: 8300000, guid: 367f0beafab25264da507fdce025a6c0, type: 3}
+  - {fileID: 8300000, guid: 5ba506f93f510604b870099d8d9ddf13, type: 3}
+  - {fileID: 8300000, guid: 4ead61295a33b664cb085c66f9212020, type: 3}
+  - {fileID: 8300000, guid: 2426b955baf321844a41cfc9ad0e27ec, type: 3}
+  runClips: []
+  landingClips: []
+  basePitch: 1
+  walkVolume: 0.55
+  runVolume: 1
+  walkSpeed: 1.3
+  runSpeed: 4
+  pitchVariation: 0.08
+  volumeVariation: 0.15
+  category: 4
+  spatialBlend: 1
+  minDistance: 2
+  maxDistance: 30
+  feet: []
+  contactThreshold: 0.25
+  minStepHeight: 0.02
+  minMoveSpeed: 0.15
+  rangeForgetRate: 1
+  minInterval: 0.06
+  fallbackStepDistance: 0.7
+  lowPostureVolume: 0.45
+  playLanding: 1
+  landingVolume: 0.8
+  minAirTime: 0.2
 --- !u!1 &929744624610651138
 GameObject:
   m_ObjectHideFlags: 0

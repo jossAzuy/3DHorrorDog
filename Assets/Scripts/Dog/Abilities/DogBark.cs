@@ -124,6 +124,7 @@ public class DogBark : MonoBehaviour
         _audio.rolloffMode = AudioRolloffMode.Linear;
         _audio.minDistance = 2f;
         _audio.maxDistance = 40f;
+        GameAudio.Route(_audio, AudioCategory.Player);
 
         if (barkClip == null)
             barkClip = GetGeneratedClip();

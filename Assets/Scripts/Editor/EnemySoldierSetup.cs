@@ -32,6 +32,20 @@ public static class EnemySoldierSetup
         new Vector3(28.5f, 0f, 24.5f), // south-west corner of the building
     };
 
+    /// <summary>Footstep clips in Assets/Audio/Footsteps whose names start with 'prefix'.</summary>
+    public static AudioClip[] LoadClips(string prefix)
+    {
+        var clips = new System.Collections.Generic.List<AudioClip>();
+        foreach (string guid in AssetDatabase.FindAssets(prefix + " t:AudioClip", new[] { "Assets/Audio/Footsteps" }))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (System.IO.Path.GetFileName(path).StartsWith(prefix))
+                clips.Add(AssetDatabase.LoadAssetAtPath<AudioClip>(path));
+        }
+        clips.Sort((x, y) => string.CompareOrdinal(x.name, y.name));
+        return clips.ToArray();
+    }
+
     [MenuItem("Tools/Enemy Soldier/Add To Open Scene")]
     private static void AddFromMenu()
     {
@@ -123,6 +137,18 @@ public static class EnemySoldierSetup
         ai.canShoot = true; // shoots when it sees the dog but can't reach it
         ai.shootWhileChasing = true; // and fires inaccurate bursts while chasing (untick on the prefab to compare)
         root.AddComponent<EnemySoldierAnimator>();
+
+        // Boot footsteps (generated clips), synced to the feet; fully 3D so the dog can tell where he is.
+        var steps = root.AddComponent<Footsteps>();
+        steps.clips = LoadClips("soldier_step_");
+        steps.category = AudioCategory.Enemies;
+        steps.walkVolume = 0.55f;
+        steps.runVolume = 1f;
+        steps.walkSpeed = 1.3f;
+        steps.runSpeed = 4f;
+        steps.spatialBlend = 1f;
+        steps.minDistance = 2f;
+        steps.maxDistance = 30f;
 
         // Model: the pack's male rifle soldier, unpacked, demo script and unused weapons removed.
         var source = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePrefab);

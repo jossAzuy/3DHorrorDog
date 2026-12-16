@@ -1295,6 +1295,7 @@ public class Stalker : MonoBehaviour
             _gunAudio.playOnAwake = false;
             _gunAudio.spatialBlend = 0.8f;
             _gunAudio.maxDistance = 60f;
+            GameAudio.Route(_gunAudio, AudioCategory.Enemies);
         }
         _gunAudio.PlayOneShot(gunshotClip != null ? gunshotClip : GeneratedGunshot());
     }
