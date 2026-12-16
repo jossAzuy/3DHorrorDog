@@ -25,8 +25,10 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Scope (optional) = the system touched: `dog`, `camera`, `hiding`, `escape`, `slope`, `school`, `neighborhood`, `editor`...
   Examples: `feat(hiding): add hiding spots under cars`, `fix(camera): stop judder when panning`,
   `level(school): add furniture and escape gaps`, `art(dog): change Labrador texture tiling`.
-- Branches: `feature/...`, `fix/...`, `chore/...`, `level/...` from `main`; merge into `main` through a pull request
-  (title = the main commit's summary).
+- **`develop`** = day-to-day testing branch; **`main`** = builds and major releases only.
+- Branches: `feature/...`, `fix/...`, `chore/...`, `level/...`, `docs/...` from `develop`; merge into `develop` through a
+  pull request (`--base develop`; title = the main commit's summary). `develop` goes into `main` only for a build or
+  release, when the user asks.
 
 ## Unity Editor bridge (use it)
 - The Unity CLI (`C:\Users\jossc\AppData\Local\Unity\bin\unity.exe`) + `com.unity.pipeline` package let Claude drive the
@@ -262,6 +264,5 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   objective line at the top of the screen. Notes: `Docs/CombatZone.md`.
 
 ### On hold
-- Bite-and-drag mechanic (DogGrab / DogGrabbable): designed, not in the project right now.
-- Reversed walk animation for walking backwards.
+- Dog vision (DogVision / MotionTarget: motion glow, focus): parked as draft PR #10 (branch `feature/dog-vision`, notes in its `Docs/VisionMechanic.md`). It conflicts with main (DogController changed a lot since: drag hooks, jump sync): rebase it onto main and resolve the DogController conflicts before reviving it.
 - Option: A/D only orbit the camera while the dog stands still.
