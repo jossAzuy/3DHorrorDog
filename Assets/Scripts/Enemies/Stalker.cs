@@ -209,6 +209,52 @@ public class Stalker : MonoBehaviour
     public AudioClip gunshotClip;
 
     // ============================================================
+    // SHOOTING WHILE CHASING (optional, needs canShoot)
+    // ============================================================
+    [Header("SHOOTING WHILE CHASING")]
+    [Tooltip("While chasing a dog in sight, it also fires short, inaccurate bursts every few seconds (on top of the " +
+             "aimed shot when the dog is unreachable). Off = it only runs after the dog (the previous behavior).")]
+    public bool shootWhileChasing = false;
+
+    [Tooltip("Fires bursts only within this distance (m), and not when the dog is close enough to grab.")]
+    public float chaseShootRange = 18f;
+
+    [Tooltip("Seconds after spotting the dog before the first burst (reaction time).")]
+    public float firstBurstDelay = 1.2f;
+
+    [Tooltip("Random seconds between bursts (min, max).")]
+    public Vector2 burstInterval = new Vector2(2.5f, 4.5f);
+
+    [Tooltip("Seconds it raises and points the rifle before the burst (a faint laser shows it).")]
+    public float burstAimTime = 0.5f;
+
+    [Tooltip("Shots per burst.")]
+    [Min(1)]
+    public int shotsPerBurst = 3;
+
+    [Tooltip("Seconds between the shots of a burst.")]
+    public float timeBetweenShots = 0.2f;
+
+    [Tooltip("Chance (0..1) one shot hits a still dog up close. It gets lower with distance and when the dog runs. " +
+             "A hit kills the dog, so keep it low.")]
+    [Range(0f, 1f)]
+    public float chaseHitChance = 0.08f;
+
+    [Tooltip("Hit chance multiplier at the edge of Chase Shoot Range (1 up close).")]
+    [Range(0f, 1f)]
+    public float farHitFactor = 0.35f;
+
+    [Tooltip("Hit chance multiplier when the dog is running (1 when still; walking is in between).")]
+    [Range(0f, 1f)]
+    public float movingHitFactor = 0.45f;
+
+    [Tooltip("Stops to fire each burst (the dog gains a little distance). Off = keeps walking slowly while firing.")]
+    public bool stopToShoot = true;
+
+    [Tooltip("Show bullet tracers and dust where missed shots land, so near misses are visible.")]
+    public bool showTracers = true;
+
+    // ============================================================
     // NAVMESH
     // ============================================================
     [Header("NAVMESH")]
@@ -251,6 +297,9 @@ public class Stalker : MonoBehaviour
     public event System.Action OnAim;
     public event System.Action<bool> OnShot;
 
+    /// <summary>Raised when it starts a burst while chasing (shootWhileChasing).</summary>
+    public event System.Action OnBurst;
+
     /// <summary>Raised when it hears a bark (the bark's position). Used for the dog's "instinct" feedback.</summary>
     public event System.Action<Stalker, Vector3> OnHeardBark;
 
@@ -285,6 +334,9 @@ public class Stalker : MonoBehaviour
     private float _nextReachCheck;
     private bool _dogUnreachable;
     private float _shootReadyTime;
+    private float _nextBurstTime;
+    private LineRenderer _tracer;
+    private ParticleSystem _impactDust;
     private NavMeshPath _reachPath;
     private LineRenderer _laser;
     private Light _flash;
@@ -607,6 +659,7 @@ public class Stalker : MonoBehaviour
         _unreachableTimer = 0f;
         _stuckTimer = 0f;
         _awareness = 1f;
+        _nextBurstTime = Mathf.Max(_nextBurstTime, Time.time + firstBurstDelay);
     }
 
     private void UpdateChase(float dt)
@@ -628,6 +681,13 @@ public class Stalker : MonoBehaviour
         if (canShoot && UpdateShootCheck(dt, tracking))
         {
             StartCoroutine(ShootRoutine());
+            return;
+        }
+
+        // In sight and in range while chasing: fire an inaccurate burst every few seconds.
+        if (canShoot && shootWhileChasing && BurstReady(tracking))
+        {
+            StartCoroutine(BurstRoutine());
             return;
         }
 
@@ -934,6 +994,187 @@ public class Stalker : MonoBehaviour
         IsAiming = false;
         _agent.updateRotation = true;
         _agent.isStopped = false;
+    }
+
+    private bool BurstReady(bool tracking)
+    {
+        if (!tracking || !CanSeeTarget || target.IsDead || DogPlayingDead || Time.time < _nextBurstTime)
+            return false;
+        float distance = FlatDistance(transform.position, target.transform.position);
+        return distance <= chaseShootRange && distance > catchDistance + 1f && HasLineOfSight();
+    }
+
+    /// <summary>Chance one chase shot hits: lower far away and against a running dog.</summary>
+    private float ChaseShotHitChance()
+    {
+        float distance = Vector3.Distance(Muzzle(), DogCenter);
+        float range = Mathf.Lerp(1f, farHitFactor, Mathf.InverseLerp(catchDistance, chaseShootRange, distance));
+        float moving = Mathf.Lerp(1f, movingHitFactor, Mathf.InverseLerp(0.3f, target.runSpeed, target.CurrentSpeed));
+        return chaseHitChance * range * moving;
+    }
+
+    private bool BurstCancelled()
+    {
+        return target.IsDead || DogHidden || DogEscaping || DogPlayingDead || CurrentState != State.Chase || !HasLineOfSight();
+    }
+
+    private IEnumerator BurstRoutine()
+    {
+        IsAiming = true;
+        EndLookAround();
+        _agent.updateRotation = false;
+        if (stopToShoot)
+            _agent.isStopped = true;
+        else
+            _agent.speed = Mathf.Min(_agent.speed, patrolSpeed);
+        OnBurst?.Invoke();
+        Log("Burst");
+
+        bool cancelled = false;
+        for (float t = 0f; t < burstAimTime && !cancelled; t += Time.deltaTime)
+        {
+            cancelled = BurstCancelled();
+            TurnTowards(target.transform.position, Time.deltaTime);
+            UpdateLaser(Mathf.Clamp01(t / burstAimTime) * 0.4f);
+            yield return null;
+        }
+        UpdateLaser(-1f);
+
+        for (int shot = 0; shot < shotsPerBurst && !cancelled; shot++)
+        {
+            bool hit = Random.value < ChaseShotHitChance();
+            PlayShotEffects();
+            FireTracer(hit);
+            OnShot?.Invoke(hit);
+            if (hit)
+            {
+                Log("Burst hit the dog");
+                IsAiming = false;
+                _agent.updateRotation = true;
+                _agent.isStopped = true;
+                SetState(State.Caught);
+                target.Die();
+                OnCaughtDog?.Invoke();
+                yield return AfterKill();
+                yield break;
+            }
+
+            // Keep tracking the dog between shots.
+            for (float t = 0f; t < timeBetweenShots && !cancelled; t += Time.deltaTime)
+            {
+                _lastSeenTime = Time.time;
+                LastKnownPosition = target.transform.position;
+                TurnTowards(target.transform.position, Time.deltaTime);
+                cancelled = BurstCancelled();
+                yield return null;
+            }
+        }
+
+        _nextBurstTime = Time.time + Random.Range(burstInterval.x, Mathf.Max(burstInterval.x, burstInterval.y));
+        IsAiming = false;
+        _agent.updateRotation = true;
+        _agent.isStopped = false;
+        if (CurrentState == State.Chase)
+            _agent.speed = chaseSpeed;
+    }
+
+    /// <summary>Tracer from the gun to the dog (hit) or to where a miss lands near it, plus a dust puff there.</summary>
+    private void FireTracer(bool hit)
+    {
+        if (!showTracers)
+            return;
+        Vector3 from = Muzzle();
+        Vector3 end;
+        Vector3 normal = Vector3.up;
+        if (hit)
+        {
+            end = DogCenter;
+        }
+        else
+        {
+            // Aim off to a random side of the dog (0.5 - 1.6 m), slightly low: the bullet lands on the ground or a wall.
+            Vector2 ring = Random.insideUnitCircle.normalized * Random.Range(0.5f, 1.6f);
+            Vector3 aimPoint = DogCenter + new Vector3(ring.x, Random.Range(-0.5f, 0.4f), ring.y);
+            Vector3 dir = (aimPoint - from).normalized;
+            end = from + dir * 40f;
+            float best = float.MaxValue;
+            foreach (RaycastHit h in Physics.RaycastAll(from, dir, 40f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (h.distance >= best || h.collider.transform.IsChildOf(transform) || h.collider.transform.IsChildOf(target.transform))
+                    continue;
+                best = h.distance;
+                end = h.point;
+                normal = h.normal;
+            }
+            if (best < float.MaxValue)
+                ImpactDust(end, normal);
+        }
+        StartCoroutine(TracerRoutine(from, end));
+    }
+
+    private IEnumerator TracerRoutine(Vector3 from, Vector3 to)
+    {
+        if (_tracer == null)
+        {
+            var go = new GameObject("BulletTracer");
+            go.transform.SetParent(transform, false);
+            _tracer = go.AddComponent<LineRenderer>();
+            _tracer.positionCount = 2;
+            _tracer.useWorldSpace = true;
+            _tracer.widthMultiplier = 0.025f;
+            _tracer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _tracer.receiveShadows = false;
+            _tracer.material = new Material(Shader.Find("Sprites/Default"));
+        }
+        _tracer.enabled = true;
+        _tracer.SetPosition(0, from);
+        _tracer.SetPosition(1, to);
+        for (float t = 0f; t < 0.08f; t += Time.deltaTime)
+        {
+            var color = new Color(1f, 0.85f, 0.5f, 1f - t / 0.08f);
+            _tracer.startColor = color;
+            _tracer.endColor = new Color(color.r, color.g, color.b, color.a * 0.4f);
+            yield return null;
+        }
+        _tracer.enabled = false;
+    }
+
+    private void ImpactDust(Vector3 position, Vector3 normal)
+    {
+        if (_impactDust == null)
+        {
+            var go = new GameObject("ImpactDust");
+            go.transform.SetParent(transform, false);
+            _impactDust = go.AddComponent<ParticleSystem>();
+            _impactDust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = _impactDust.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.6f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 2.2f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
+            main.startColor = new Color(0.62f, 0.58f, 0.52f, 0.9f);
+            main.gravityModifier = 0.6f;
+            main.maxParticles = 200;
+            var emission = _impactDust.emission;
+            emission.enabled = false;
+            var shape = _impactDust.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 35f;
+            shape.radius = 0.02f;
+            var colorOverLife = _impactDust.colorOverLifetime;
+            colorOverLife.enabled = true;
+            var fade = new Gradient();
+            fade.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                         new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+            colorOverLife.color = fade;
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            renderer.material = new Material(shader);
+        }
+        _impactDust.transform.SetPositionAndRotation(position + normal * 0.02f, Quaternion.LookRotation(normal));
+        _impactDust.Emit(10);
     }
 
     private void TurnTowards(Vector3 position, float dt)

@@ -168,6 +168,15 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   `gunshotClip`). Hit (`hitChance` 1) = same death/fade/respawn as a catch. Breaking line of sight, hiding or escaping
   during the aim cancels it (`shootCooldown` 1.5 s). A dog that just outruns it in the open is not "stuck".
   Hooks: `IsAiming`, `OnAim`, `OnShot(hit)`. Gun tip = end of `gunRenderer`'s bounds toward the dog.
+- **Shooting while chasing** (Stalker `shootWhileChasing`, needs `canShoot`; on for the soldier, untick it on the prefab
+  to compare with the run-only chase): with the dog in sight, between `catchDistance` + 1 and `chaseShootRange` (18 m),
+  after `firstBurstDelay` (1.2 s) and then every `burstInterval` (2.5-4.5 s), it stops (`stopToShoot`), aims
+  `burstAimTime` (0.5 s, faint laser) and fires `shotsPerBurst` (3) every `timeBetweenShots` (0.2 s). Each shot hits
+  with `chaseHitChance` (0.08) x distance factor (down to `farHitFactor` 0.35) x running factor (`movingHitFactor`
+  0.45): ~2-4% per shot on a fleeing dog. A hit kills (no health system). Misses show a tracer and a dust puff where
+  they land (`showTracers`); cover stops them. Losing sight, hiding, escaping or playing dead cancels the burst.
+  Measured: 6 street chases -> 9 bursts, 23 shots, 2 kills (one on a dog that had stopped). Event `OnBurst`.
+  The soldier's Aim layer has a `Shoot` state (Rifle_Aim01_Shoot01) that EnemySoldierAnimator replays on every shot.
 - **Play dead reactions** (Stalker `reactToPlayDead`, both enemies): never catches or shoots a dog playing dead
   (an aim in progress is cancelled). On seeing it lying (chase, patrol or search) it enters **Inspect**: walks to
   `inspectDistance` (2 m), stops, faces and aims at the body for `inspectTime` (3 s). Dog gets up during it = chase

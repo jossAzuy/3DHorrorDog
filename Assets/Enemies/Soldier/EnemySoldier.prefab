@@ -343,6 +343,11 @@ MonoBehaviour:
   caughtFadeTime: 0.8
   graceAfterRespawn: 4
   returnHomeAfterCatch: 1
+  reactToPlayDead: 1
+  inspectDistance: 2
+  inspectTime: 3
+  seeThroughChance: 0.25
+  sawDropWindow: 0.5
   canShoot: 1
   shootRange: 15
   unreachableTime: 0.4
@@ -353,6 +358,18 @@ MonoBehaviour:
   showAimLaser: 1
   gunRenderer: {fileID: 5383767532140689966}
   gunshotClip: {fileID: 0}
+  shootWhileChasing: 1
+  chaseShootRange: 18
+  firstBurstDelay: 1.2
+  burstInterval: {x: 2.5, y: 4.5}
+  burstAimTime: 0.5
+  shotsPerBurst: 3
+  timeBetweenShots: 0.2
+  chaseHitChance: 0.08
+  farHitFactor: 0.35
+  movingHitFactor: 0.45
+  stopToShoot: 1
+  showTracers: 1
   buildNavMeshIfMissing: 1
   navMeshAgentRadius: 0.4
   navMeshStepHeight: 0.3
