@@ -53,7 +53,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 ## Scripts layout (`Assets/Scripts/`)
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
 - `Dog/Abilities`: DogBark, DogSmell, DogListen, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
-- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, EnemySoldierAnimator. `UI`: ThreatFeedback.
+- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator. `UI`: ThreatFeedback.
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
 - New scripts go in the matching folder. Move scripts **inside Unity** (or with their `.meta`), never alone: the `.meta`
@@ -148,6 +148,21 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - **Tools > Stalker > Add To Open Scene** places the prefab (`Assets/Enemies/Stalker/`); both greybox scenes have one
   (rebuilding a greybox removes it). Notes: `Docs/StalkerEnemy.md`.
 
+### StalkerProfile.cs  (difficulty profiles, ScriptableObject)
+- A Stalker's **Profile** field (DIFFICULTY header) overrides its difficulty settings at Awake: movement speeds, sight,
+  hearing, chase, search (incl. sweep points), play-dead reactions, ranged attack and burst values. Enemy-type switches
+  (canShoot, shootWhileChasing, NavMesh, debug, catch fades) stay on the Stalker. Empty = the Stalker's own values.
+- Values are copied **by field name** (reflection): a profile field must have the same name and type as a Stalker
+  field (a mismatch logs a warning). `ApplyProfile(p)` switches at runtime (speeds apply on the next state change).
+- Create: Assets > Create > Stalker Profile, or the Stalker's context menu > Save Settings To New Profile.
+- `Assets/Enemies/Profiles/`: **Stalker_Normal** (the red soldier's settings as of 2026-12-16, incl. chaseSpeed 3)
+  and **Stalker_Easy** (the user assigned Easy to the soldier in CombatZone_Greybox) (slightly easier, mostly hearing/search:
+  hearRun 9 -> 7.5, hearWalk 2.5 -> 2, barkInvestigateSpeed 3 -> 2.7; searchRadius 9 -> 7.5, checkTime 1.6 -> 1.4,
+  findChance 0.4 -> 0.3, searchDuration 15 -> 11, sweepPoints 3 -> 2, sweepDistance 3-7 -> 3-6; detectionTime
+  0.5 -> 0.6, trackingAfterLostSight 2.5 -> 2.1, chaseHitChance 0.08 -> 0.07). Bark range is unchanged (the lure
+  keeps working). Tested: a dog running past at 8.3 m is heard on Normal, not on Easy.
+- With a profile assigned, editing those fields on the soldier does nothing: edit the profile asset instead.
+
 ### Enemy soldier (Enemies/EnemySoldierAnimator.cs + Editor/EnemySoldierSetup.cs)  (prototype, CombatZone_Greybox)
 - Red enemy to test the dog's mechanics against: the **Stalker AI** (patrol, hearing, sight, chase, search, catch;
   already reacts to crouch, bark, hiding) on the male rifle soldier from **Human Soldier Animations FREE**
@@ -220,7 +235,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   points `sweepDistance` 3-7 m around the search center) instead of looking around once (~1.6 s) and leaving. This
   also lengthens searches after a lost chase there.
 
-### DogSmell.cs + ScentTrail.cs  (prototype, only in Neighborhood_Greybox)
+### DogSmell.cs + ScentTrail.cs  (prototype, in Neighborhood_Greybox and CombatZone_Greybox)
 - Hold **right mouse** to sniff: smell vision (runtime URP Volume: desaturate, darken, vignette), slower walk, no run.
 - `ScentTrail`: children = points in order, last = source. Wisps along the trail within 16 m drift toward the source,
   plume at the source (45 m), "Found: <name>" within 1.5 m (`OnAnyFound`). Test trail `Smell/ScentTrail_Owner` ->
@@ -228,6 +243,12 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Enemy scent: Stalker positions of the last 25 s as red wisps. Hooks used: `DogController.ExternalSpeedMultiplier`,
   `ExternalBlockRunning`. One particle system + material per scent color (boosted against the desaturation).
 - Notes and tuning ideas: `Docs/SmellMechanic.md`.
+- Combat zone: `Smell/ScentTrail_WoundedSoldier` (13 points along the NavMesh path, 44 m) from the dog's spawn to the
+  wounded soldier ("Found: Wounded soldier"); the red soldier leaves enemy scent. A found trail hides itself
+  (`hideWhenFound`) for the rest of the session.
+- Sniffing and listening (DogListen) exclude each other: one sense at a time.
+- The combat zone Dog's smell vision has `saturation` 0 (user's choice: no color drain there; the neighborhood keeps
+  -65); it still dims (`exposure` -0.6) and tints.
 
 ### DogListen.cs + Shaders/ListenSilhouette.shader  (prototype, on the Dog in CombatZone_Greybox)
 - Hearing mode: hold **V** (`holdToListen`; F is Dig). The dog walks at x0.4 (no run/jump), the world dims and

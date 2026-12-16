@@ -138,6 +138,7 @@ public class DogSmell : MonoBehaviour
     // ============================================================
     private DogController _dog;
     private DogHiding _hiding;
+    private DogListen _listen;
     private DogEscape _escape;
     private AudioSource _audio;
     private float _nextSniffSound;
@@ -183,6 +184,7 @@ public class DogSmell : MonoBehaviour
     {
         _dog = GetComponent<DogController>();
         _hiding = GetComponent<DogHiding>();
+        _listen = GetComponent<DogListen>();
         _escape = GetComponent<DogEscape>();
 
         _audio = gameObject.AddComponent<AudioSource>();
@@ -277,6 +279,8 @@ public class DogSmell : MonoBehaviour
             return false;
         if (_hiding != null && (_hiding.IsTransitioning || (_hiding.IsHidden && !canSniffWhileHidden)))
             return false;
+        if (_listen != null && _listen.enabled && _listen.IsListening)
+            return false; // one sense at a time
         return true;
     }
 
