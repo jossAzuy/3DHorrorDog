@@ -285,6 +285,9 @@ public class Stalker : MonoBehaviour
     public Vector3 LastKnownPosition { get; private set; }
 
     public event System.Action<State> OnStateChanged;
+
+    /// <summary>True while searching a hiding spot it knows the dog is in (saw it get in, or heard it bark there).</summary>
+    public bool KnowsHidingSpot { get; private set; }
     public event System.Action OnCaughtDog;
 
     /// <summary>Raised when an inspection ends: true = fooled (walks away), false = saw through it (kills the dog).</summary>
@@ -708,6 +711,7 @@ public class Stalker : MonoBehaviour
 
     private void EnterSearch(Vector3 center, HidingSpot knownSpot)
     {
+        KnowsHidingSpot = knownSpot != null;
         SetState(State.Search);
         EndLookAround();
         _agent.speed = searchSpeed;
