@@ -54,6 +54,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
 - `Dog/Abilities`: DogBark, DogSmell, DogListen, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
 - `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator. `UI`: ThreatFeedback.
+  `Audio`: Footsteps, GameAudio (mixer routing/volumes).
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
 - New scripts go in the matching folder. Move scripts **inside Unity** (or with their `.meta`), never alone: the `.meta`
@@ -263,6 +264,40 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   be assigned on the component so builds include the shader.
 - Hooks: `IsListening`, `ListenAmount`, `ScriptedListen` (tests), `GetLoudness(stalker)`, `OnListenStart/End`.
   Tested: soldier behind a wall 8 m away -> walking 0.5, running 1.0, still at 8.5 m 0.
+
+### Footsteps.cs  (Scripts/Audio; on the Dog and the enemy soldier prefab, CombatZone_Greybox)
+- Footstep sounds synced to the animation: each foot bone's height (relative to the character) is tracked; a step
+  plays when the foot drops back into the lowest `contactThreshold` (25%) of its swing. The swing range forgets old
+  extremes at `rangeForgetRate` (1/s) so it follows walk/run/crawl. Feet auto-found: humanoid Left/RightFoot, or
+  bones named `...Foot...` not starting with `IK_` (the dog's 4 paws). No feet = one step every `fallbackStepDistance`.
+- Volume from `walkVolume` to `runVolume` by the measured speed (`walkSpeed`..`runSpeed`), random clip/pitch/volume,
+  `minInterval` 0.06 s merges paws landing together. Dog: x`lowPostureVolume` 0.45 while crouching/crawling, silent
+  while airborne/hidden/dead/playing dead, landing thud after >= 0.2 s in the air. Event `OnStep(volume)`, `StepCount`.
+- Clip sets: `clips` (walk), optional `runClips` (from halfway between walkSpeed and runSpeed) and `landingClips`
+  (else two quick steps); `basePitch` shifts every step (above 1 = lighter).
+- Dog: real recordings from the user's **Footsteps - Essentials** pack (`Assets/Footsteps - Essentials/Footsteps_Grass`:
+  50 walk, 15 run, 10 Jump_Land), `basePitch` 1.15 (human steps made lighter), walk 0.3 / run 0.55 / landing 0.6,
+  `minInterval` 0.15 (fewer, paired paw sounds), spatialBlend 0.5. Four generated versions were rejected (pitched
+  thump = drums, claw clicks, dirt, "cat on sand"): use recordings for the dog.
+- Soldier: generated `Assets/Audio/Footsteps/soldier_step_01..06` (boot heel/toe + gravel crunch + faint gear rattle;
+  the user liked them), walk 0.55 / run 1, fully 3D, 2-30 m; also set by EnemySoldierSetup's prefab build.
+- Measured: dog walk 2.4 steps/s, run 3.9/s, one landing sound per jump; soldier walk 1.7/s, run 3.3/s.
+
+### GameAudio.cs + GameMixer + Scripts/Editor/GameMixerSetup.cs  (audio mixer, CombatZone_Greybox)
+- `Assets/Audio/GameMixer.mixer`: Master > Music (chase tension loop), SFX > Player (dog: footsteps, bark, sniff) /
+  Enemies (enemy footsteps, gunshots) / World (empty, for level sounds), Ambience (empty), UI (instinct, chase-end).
+  Each group's volume is exposed as `<Group>Volume` (dB).
+- **Tools > Audio > Create Game Mixer** builds/completes it (never recreates it: scenes reference it by GUID; uses
+  Unity's internal AudioMixerController by reflection and writes the group view itself, since a new mixer has none).
+  **Tools > Audio > Add Game Audio To Open Scene** adds the `GameAudio` object linked to the mixer.
+- `GameAudio` (one per scene): scripts call `GameAudio.Route(source, AudioCategory.X)` when they create an
+  AudioSource (DogBark/DogSmell = Player, Stalker gun = Enemies, ThreatFeedback chase loop = Music / instinct = UI,
+  Footsteps = its `category` field: dog Player, soldier Enemies). No GameAudio in a scene = nothing routed, sounds
+  play as before. New sound scripts must call Route too.
+- Options menu API (not built yet): `GameAudio.SetVolume(category, 0..1)` / `GetVolume`, saved in PlayerPrefs
+  `Volume_<Category>`; applied in Start (mixer SetFloat in Awake can be ignored).
+- **Listening boost**: while the dog listens (DogListen), the `boostedCategories` (Enemies, World) get
+  `listenBoostDb` (4 dB) louder, faded with `DogListen.ListenAmount`. Tested: 0 -> +4 dB while listening, back to 0.
 
 ### DogTailWag.cs  (on the Dog in Neighborhood_Greybox and CombatZone_Greybox)
 - Idle tail wag: after `idleDelay` (1 s) standing still with no button pressed, the tail lifts (`liftAngle` 30) and
