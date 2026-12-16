@@ -10083,6 +10083,7 @@ GameObject:
   - component: {fileID: 326160683}
   - component: {fileID: 326160684}
   - component: {fileID: 326160685}
+  - component: {fileID: 326160686}
   m_Layer: 0
   m_Name: Dog
   m_TagString: Untagged
@@ -10502,6 +10503,51 @@ MonoBehaviour:
   breathDepth: 0.012
   breathVariation: 0.3
   breathFadeIn: 1
+  showDebugInfo: 0
+--- !u!114 &326160686
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 326160671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0ff2a67f3852794eae5403ea163d850, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DogListen
+  listenKey: 118
+  holdToListen: 1
+  canListenWhileHidden: 1
+  moveSpeedMultiplier: 0.4
+  blockRunAndJump: 1
+  hearingRange: 35
+  walkLoudness: 0.5
+  walkRunSpeed: {x: 1.3, y: 4}
+  stillHearingRange: 5
+  stillLoudness: 0.3
+  shotLoudTime: 1.5
+  shotRangeMultiplier: 2
+  footstepPulse: 0.35
+  stepLength: 0.8
+  enemyFadeTime: 0.3
+  silhouetteMaterial: {fileID: 2100000, guid: 34fb5e8669350f34da431df9b6dc9d7b, type: 2}
+  silhouetteColor: {r: 1, g: 0.9, b: 0.75, a: 1}
+  maxIntensity: 1.1
+  saturation: -85
+  exposure: -1.2
+  tint: {r: 0.85, g: 0.9, b: 1, a: 1}
+  vignette: 0.45
+  visionFadeTime: 0.35
+  perkEars: 1
+  earLift: 25
+  earBones:
+  - ear_L0_0_joint
+  - ear_R0_0_joint
+  - earFloppy_L0_0_joint
+  - earFloppy_R0_0_joint
+  - earWide_L0_0_joint
+  - earWide_R0_0_joint
   showDebugInfo: 0
 --- !u!1 &328085739
 GameObject:

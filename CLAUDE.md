@@ -52,7 +52,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 
 ## Scripts layout (`Assets/Scripts/`)
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
-- `Dog/Abilities`: DogBark, DogSmell, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
+- `Dog/Abilities`: DogBark, DogSmell, DogListen, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
 - `Camera`: ThirdPersonCamera. `Enemies`: Stalker, EnemySoldierAnimator. `UI`: ThreatFeedback.
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
@@ -211,6 +211,20 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Enemy scent: Stalker positions of the last 25 s as red wisps. Hooks used: `DogController.ExternalSpeedMultiplier`,
   `ExternalBlockRunning`. One particle system + material per scent color (boosted against the desaturation).
 - Notes and tuning ideas: `Docs/SmellMechanic.md`.
+
+### DogListen.cs + Shaders/ListenSilhouette.shader  (prototype, on the Dog in CombatZone_Greybox)
+- Hearing mode: hold **V** (`holdToListen`; F is Dig). The dog walks at x0.4 (no run/jump), the world dims and
+  desaturates (runtime URP Volume, priority 101), the ears lift (`earLift` 25; the lift axis of each ear bone is found
+  from the rest pose), and enemies the dog HEARS glow through walls.
+- Sound-based, not sight: running enemy heard up to `hearingRange` 35 m, walking x`walkLoudness` 0.5 (~18 m), standing
+  still only within `stillHearingRange` 5 m; a shot makes the shooter fully loud for 1.5 s at 2x range. The glow
+  fades with distance and pulses with the enemy's footsteps (`footstepPulse`). Not while sniffing, dead, playing dead
+  or escaping; allowed while hidden.
+- Silhouette = an extra material slot (`Assets/Materials/ListenSilhouette.mat`, ZTest Always, additive rim + fill)
+  added to the enemy's renderers while it glows (works because each enemy mesh has one submesh). The material must
+  be assigned on the component so builds include the shader.
+- Hooks: `IsListening`, `ListenAmount`, `ScriptedListen` (tests), `GetLoudness(stalker)`, `OnListenStart/End`.
+  Tested: soldier behind a wall 8 m away -> walking 0.5, running 1.0, still at 8.5 m 0.
 
 ### DogTailWag.cs  (on the Dog in Neighborhood_Greybox and CombatZone_Greybox)
 - Idle tail wag: after `idleDelay` (1 s) standing still with no button pressed, the tail lifts (`liftAngle` 30) and
