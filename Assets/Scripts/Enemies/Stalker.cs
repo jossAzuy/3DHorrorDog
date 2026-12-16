@@ -134,6 +134,13 @@ public class Stalker : MonoBehaviour
     [Tooltip("Gives up and patrols again after searching this long (s).")]
     public float searchDuration = 15f;
 
+    [Tooltip("With no hiding spots near where it searches (e.g. a level without them), it walks to this many points " +
+             "around the place instead of looking around once and leaving. 0 = off.")]
+    public int sweepPoints = 3;
+
+    [Tooltip("Distance (m) of the sweep points from the search center: min / max.")]
+    public Vector2 sweepDistance = new Vector2(3f, 7f);
+
     // ============================================================
     // CATCH
     // ============================================================
@@ -737,9 +744,33 @@ public class Stalker : MonoBehaviour
             spots.Sort((a, b) => FlatDistance(a.transform.position, center).CompareTo(FlatDistance(b.transform.position, center)));
             for (int i = 0; i < spots.Count && i < spotsToCheck; i++)
                 _searchQueue.Add((SpotCheckPosition(spots[i]), spots[i], findChance));
+
+            if (spots.Count == 0)
+                AddSweepPoints(center);
         }
 
         GoTo(_searchQueue[0].position);
+    }
+
+    // Nothing to check nearby: sweep a few reachable points around the center, each one roughly away from the last.
+    private void AddSweepPoints(Vector3 center)
+    {
+        var path = new NavMeshPath();
+        float angle = Random.Range(0f, 360f);
+        for (int i = 0; i < sweepPoints; i++)
+        {
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                float a = angle + i * (360f / Mathf.Max(1, sweepPoints)) + Random.Range(-35f, 35f) + attempt * 50f;
+                Vector3 candidate = center + Quaternion.Euler(0f, a, 0f) * Vector3.forward * Random.Range(sweepDistance.x, sweepDistance.y);
+                if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+                    continue;
+                if (!NavMesh.CalculatePath(center, hit.position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete)
+                    continue;
+                _searchQueue.Add((hit.position, null, 0f));
+                break;
+            }
+        }
     }
 
     private void UpdateSearch()

@@ -140,7 +140,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 
 ### Stalker.cs + Scripts/Editor/StalkerSetup.cs  (prototype enemy)
 - NavMeshAgent AI: Patrol -> Investigate (hears running 9 m / walking 2.5 m) -> Chase (sees 14 m / 110 deg; keeps tracking
-  2.5 s after losing sight) -> Search (checks nearest hiding spots, 40% find chance) -> Caught (pulls the dog out with
+  2.5 s after losing sight) -> Search (checks nearest hiding spots, 40% find chance; none nearby = sweeps 3 points around) -> Caught (pulls the dog out with
   `DogHiding.ForceExit()`, Die, fade, Respawn, stalker returns home, 4 s grace). Saw the dog hide (0.6 s window) =
   goes straight to that spot. Saw it escape = goes around if possible. Chase 4 m/s vs dog run 4.5.
 - Builds a runtime NavMesh from colliders if none exists (radius 0.4 keeps escape gaps blocked, step 0.3 keeps it off
@@ -185,7 +185,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   there is `seeThroughChance` (0.25) it isn't fooled and kills the dog (shoots if it can). A body found without
   seeing the drop always fools it. Event `OnInspectEnded(fooled)`. ThreatFeedback shows Inspect as amber.
 
-### DogBark.cs + ThreatFeedback.cs  (prototype, only on the Dog in Neighborhood_Greybox)
+### DogBark.cs + ThreatFeedback.cs  (prototype, on the Dog in Neighborhood_Greybox and CombatZone_Greybox)
 - **Left mouse** = bark (2 s cooldown, not while hidden/escaping unless `canBarkWhileHidden`). Static event
   `DogBark.OnBark(position, range)`, range 20 m through walls. Sound `Assets/Audio/bark.wav` (generated at runtime if
   `barkClip` is empty).
@@ -213,6 +213,12 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   the bark - keep it out of the scenes.
 - Not on the Dog in MainGameScene / School_Greybox; rebuilding the neighborhood copies the Dog from the open scene,
   so re-add them after a rebuild.
+- No bark while dragging (the mouth holds the collar).
+- Combat zone (tested 2026-12-16 against the red soldier): bark 11.6 m away behind a wall -> heard, Investigate,
+  walked around the wall to ~2 m of the bark, then searched ~12 s; a bark from 25 m is ignored (range 20).
+  The level has no hiding spots, so the search uses the Stalker's **sweep points** (`sweepPoints` 3 reachable NavMesh
+  points `sweepDistance` 3-7 m around the search center) instead of looking around once (~1.6 s) and leaving. This
+  also lengthens searches after a lost chase there.
 
 ### DogSmell.cs + ScentTrail.cs  (prototype, only in Neighborhood_Greybox)
 - Hold **right mouse** to sniff: smell vision (runtime URP Volume: desaturate, darken, vignette), slower walk, no run.
