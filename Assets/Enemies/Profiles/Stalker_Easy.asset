@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e205f4af2fa330647bb5e76fba412e91, type: 3}
+  m_Name: Stalker_Easy
+  m_EditorClassIdentifier: Assembly-CSharp::StalkerProfile
+  notes: 'Slightly easier than Normal: mostly hearing and search (hears less far,
+    searches shorter and less thoroughly), plus small sight/chase/aim margins.'
+  patrolSpeed: 1.3
+  searchSpeed: 2.2
+  chaseSpeed: 3
+  viewDistance: 14
+  viewAngle: 110
+  closeSenseRadius: 1.8
+  detectionTime: 0.6
+  hearRunRadius: 7.5
+  hearWalkRadius: 2
+  barkHearingMultiplier: 1
+  barkInvestigateSpeed: 2.7
+  trackingAfterLostSight: 2.1
+  sawHideWindow: 0.6
+  catchDistance: 1.3
+  giveUpWhenBlocked: 1.5
+  searchRadius: 7.5
+  spotsToCheck: 2
+  checkTime: 1.4
+  findChance: 0.3
+  searchDuration: 11
+  sweepPoints: 2
+  sweepDistance: {x: 3, y: 6}
+  inspectDistance: 2
+  inspectTime: 3
+  seeThroughChance: 0.25
+  sawDropWindow: 0.5
+  shootRange: 15
+  unreachableTime: 0.4
+  stuckTime: 1
+  aimTime: 1
+  hitChance: 1
+  shootCooldown: 1.5
+  chaseShootRange: 18
+  firstBurstDelay: 1.2
+  burstInterval: {x: 2.5, y: 4.5}
+  burstAimTime: 0.5
+  shotsPerBurst: 3
+  timeBetweenShots: 0.2
+  chaseHitChance: 0.07
+  farHitFactor: 0.35
+  movingHitFactor: 0.45

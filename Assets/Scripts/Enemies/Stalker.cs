@@ -34,6 +34,15 @@ public class Stalker : MonoBehaviour
     public DogController target;
 
     // ============================================================
+    // DIFFICULTY
+    // ============================================================
+    [Header("DIFFICULTY")]
+    [Tooltip("Difficulty profile (Assets/Enemies/Profiles). When set, its values replace this enemy's speed, sight, " +
+             "hearing, chase, search, play dead and shooting settings when the game starts (the values below for " +
+             "those are then ignored). Empty = use the values below.")]
+    public StalkerProfile profile;
+
+    // ============================================================
     // MOVEMENT
     // ============================================================
     [Header("MOVEMENT")]
@@ -368,6 +377,9 @@ public class Stalker : MonoBehaviour
     // ============================================================
     private void Awake()
     {
+        if (profile != null)
+            profile.ApplyTo(this);
+
         _agent = GetComponent<NavMeshAgent>();
         _agent.enabled = false; // enabled once a NavMesh exists
 
@@ -1468,6 +1480,31 @@ public class Stalker : MonoBehaviour
     // ============================================================
     // DEBUG DRAWING
     // ============================================================
+    /// <summary>Switches difficulty at runtime. Speeds take effect on the next state change.</summary>
+    public void ApplyProfile(StalkerProfile newProfile)
+    {
+        profile = newProfile;
+        if (profile != null)
+            profile.ApplyTo(this);
+    }
+
+#if UNITY_EDITOR
+    [ContextMenu("Save Settings To New Profile")]
+    private void SaveSettingsToNewProfile()
+    {
+        const string folder = "Assets/Enemies/Profiles";
+        if (!UnityEditor.AssetDatabase.IsValidFolder(folder))
+            UnityEditor.AssetDatabase.CreateFolder("Assets/Enemies", "Profiles");
+        var asset = ScriptableObject.CreateInstance<StalkerProfile>();
+        asset.CopyFrom(this);
+        string path = UnityEditor.AssetDatabase.GenerateUniqueAssetPath(folder + "/" + name + "_Profile.asset");
+        UnityEditor.AssetDatabase.CreateAsset(asset, path);
+        UnityEditor.AssetDatabase.SaveAssets();
+        UnityEditor.EditorGUIUtility.PingObject(asset);
+        Debug.Log("[Stalker] Saved settings to " + path, asset);
+    }
+#endif
+
     private void OnGUI()
     {
         if (_fade > 0f)
