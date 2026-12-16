@@ -3,7 +3,7 @@
 The dog grabs a wounded soldier by the collar and drags him, walking backward like real rescue dogs. Carrying is not
 realistic for a dog, and the dog pack has no carry/drag animation, so the drag is built from existing pieces.
 Scripts: `Assets/Scripts/Dog/Abilities/DogDrag.cs` (on the Dog), `Assets/Scripts/Interactables/Draggable.cs` (on the body),
-`Assets/Scripts/Editor/WoundedSoldierSetup.cs` (placeholder soldier). Test setup: `Neighborhood_Greybox`, soldier on the
+`Assets/Scripts/Editor/WoundedSoldierSetup.cs` (builds the soldier). Test setup: `Neighborhood_Greybox`, soldier on the
 side street (33.5, 0, 21).
 
 ## How it plays
@@ -30,7 +30,10 @@ side street (33.5, 0, 21).
   its face; `IgnoreCollisionsWith` stops the body from pushing the camera in.
 - **Physics:** a kinematic Rigidbody follows the dog's jaw bone; a ConfigurableJoint (position locked, rotation free)
   holds the soldier's collar at it. The dog's CharacterController ignores the body's colliders while dragging.
-- **Soldier:** blocks; Torso (25 kg) + Hips (12 kg) + Legs (15 kg) on CharacterJoints, low-friction physics material.
+- **Soldier:** the Kevin Iglesias male soldier (Human Soldier Animations FREE) in green, without the rifle, with a full
+  ragdoll from Unity's Ragdoll Wizard (11 bodies, 65 kg; joints with projection, 16 solver iterations), low-friction
+  physics material. Starts on his back in the T-pose with the arms lowered 35 deg (joint limits count from the starting
+  pose). The dog pulls the chest body by a collar point at the base of the neck; the rest trails behind.
   Tools > Wounded Soldier > Add To Open Scene / Rebuild Prefab. Prefab in `Assets/Characters/WoundedSoldier/`.
 - `DogController.ScriptedMoveInput` (world direction) replaces the keyboard for tests and cutscenes.
 - In the test scene everything else is switched off (Dog: DogHiding, DogEscape, DogBark, ThreatFeedback, DogSmell
@@ -40,4 +43,4 @@ side street (33.5, 0, 21).
 
 - Pull the camera back / higher while dragging; dog breathing hard, pauses to re-grip.
 - Effort: slower uphill, over rubble; noise that attracts enemies; the soldier groans.
-- A real soldier model (e.g. a military character pack) with a ragdoll.
+- Blood/wound details on the model; groaning; the head lolling more when pulled fast.
