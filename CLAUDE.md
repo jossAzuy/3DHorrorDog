@@ -53,7 +53,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 ## Scripts layout (`Assets/Scripts/`)
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
 - `Dog/Abilities`: DogBark, DogSmell, DogListen, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
-- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator. `UI`: ThreatFeedback.
+- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator, EnemySleepVisual. `UI`: ThreatFeedback.
   `Audio`: Footsteps, GameAudio (mixer routing/volumes).
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Level` (mission flow): MissionDirector, Checkpoint, SafeZone, OneWayGate, DogDeath. `Hazards`: ShellingZone,
@@ -414,6 +414,38 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   a still dog in the open is shelled within 20 s and respawns at the checkpoint; MG hits an exposed dog 1.4 s into a
   burst, misses one behind Cover_3 for 3 bursts; gate stays shut from the west, opens from the east during the drag;
   rescue 2 -> quiet moment -> end card. 0 Console errors. Not yet played with real input (pacing, difficulty).
+
+### Snowy forest (Scripts/Editor/SnowForestBuilder.cs)  (level from the user's own layout, 2026-12-16)
+- `Assets/Scenes/SnowForest_Greybox.unity`, **Tools > Snow Forest > Build Scene** (from CombatZone_Greybox; copies
+  Dog, camera, light (tinted cold), volume, GameAudio; adds falling snow on the camera). The user's drawing is
+  `Docs/Layouts/SnowForest_Layout.webp`: **1 grid square = 1 m**, X east / Z north from its bottom-left; ~67 x 35 m.
+  White marks in its walls = normal openings (1.6 m; the barricade's is 2 m so soldiers fit).
+- Route: west clearing (spawn (6.5, 11) facing east, burnt car to hide under, start of the dead soldier's trail) ->
+  corridor (fallen trunk 0.5 m at x 22.2 to jump: soldiers can't cross it; rocks; hollow rock at (46.5, 9.1);
+  checkpoint (44.6, 9.3)) -> dead soldier's cabin (x 29..35.5): the trail's end, tracking tutorial, his Draggable is
+  removed -> north corridor: barricade at z 13.5, sleeping soldier in the nook at (48.8, 16.7), start of the
+  survivor's trail at (47.2, 19.5) -> patrol clearing (x 37.4..54, z 24.5..35): Easy patrol, logs/rocks (1-1.3 m),
+  hollow rock at (46.4, 30.1); the trail runs along the north edge behind the logs (a dog-width lane) -> survivor's
+  cabin (x 54..59.1, z 27..35, doors west and south) -> safe zone strip (x 54..67, z 24.5..27; SafeZone,
+  ExtractionPoint radius 4.2). The NE corner by the cabin's west door is out of the patrol's NavMesh reach.
+- Edges = solid tree line (3 m, dark green) with 247 stylized pines outside (no colliders); cabins, barricade and
+  the safe-zone fence are wood. Hiding spots: the car and two "hollow rocks" (5 rocks + roof, open on one side).
+- MissionDirector: find the dead soldier by scent -> find the survivor's scent (grabbing him also counts) -> drag
+  him to the safe zone -> end card "SNOWY FOREST".
+- **Stalker sleep** (`startAsleep`, SLEEP header): no patrol, sight or footstep hearing. Wakes on touch
+  (`wakeTouchDistance` 1.1 m), the dog running within `wakeRunRadius` 3 m (walking never wakes it) or a bark in
+  range; gets up for `wakeUpTime` 1.2 s, then investigates the noise (chases if it sees the dog). After a catch it
+  goes home and sleeps again (`sleepAgainAfterCatch`). `IsAsleep`, `OnWoke(touched)`, `FallAsleep()`, `WakeUp()`.
+  Debug label shows ASLEEP / WAKING. **EnemySleepVisual**: no sleep clip in the soldier pack, so the chest and
+  head slump over the idle pose (with slow breathing) and a "z z" TextMesh rises above the head.
+- **ScentTrail discovery** (`requireDiscovery`, DISCOVERY header; on for both forest trails): hidden until the
+  sniffing dog comes within `discoverRadius` 2.5 m of the first point ("Picked up a scent: ..."); while hidden, a
+  faint puff rises from the start when sniffing nearby (`showStartHint`). `Discovered`, `Discover()`, events.
+- Tested 2026-12-16 (scripted, 0 Console errors): trail hidden at 5.6 m, discovered at 1.4 m; finding the dead
+  soldier completes step 1, he can't be grabbed; walking past the sleeper at ~2 m doesn't wake him; touching does
+  (investigate -> chase -> catch), then he sleeps at his spot again; a bark wakes him; patrol loop all reachable;
+  drag from the survivor's cabin through its south door completes the level. Waking by running not tested
+  (scripted movement can't run).
 
 ### On hold
 - Dog vision (DogVision / MotionTarget: motion glow, focus): parked as draft PR #10 (branch `feature/dog-vision`, notes in its `Docs/VisionMechanic.md`). It conflicts with main (DogController changed a lot since: drag hooks, jump sync): rebase it onto main and resolve the DogController conflicts before reviving it.
