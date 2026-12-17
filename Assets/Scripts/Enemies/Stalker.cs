@@ -510,7 +510,7 @@ public class Stalker : MonoBehaviour
         _awareness = Mathf.Max(0f, _awareness - dt * 0.5f);
 
         // Hearing: only reacts if not already chasing.
-        if (ignore || CurrentState == State.Chase)
+        if (ignore || CurrentState == State.Chase || SafeZone.Contains(target.transform.position))
             return;
 
         float flat = FlatDistance(transform.position, target.transform.position);
@@ -522,6 +522,9 @@ public class Stalker : MonoBehaviour
 
     private bool SeesDog()
     {
+        if (SafeZone.Contains(target.transform.position))
+            return false; // the field hospital: enemies leave the dog alone there
+
         Vector3 toDog = DogCenter - Eye;
         float distance = toDog.magnitude;
         float flat = FlatDistance(transform.position, target.transform.position);

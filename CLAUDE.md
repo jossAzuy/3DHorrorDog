@@ -56,10 +56,13 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator. `UI`: ThreatFeedback.
   `Audio`: Footsteps, GameAudio (mixer routing/volumes).
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
+- `Level` (mission flow): MissionDirector, Checkpoint, SafeZone, OneWayGate, DogDeath. `Hazards`: ShellingZone,
+  MachineGunNest, HazardFx (generated sounds, effect material).
 - `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
 - New scripts go in the matching folder. Move scripts **inside Unity** (or with their `.meta`), never alone: the `.meta`
   GUID is what scenes and prefabs reference.
-- Mechanics are set up and tested only in the scene open in the Editor (currently `CombatZone_Greybox`), not in every scene.
+- Mechanics are set up and tested only in the scene open in the Editor (`CombatZone_Greybox`; the vertical slice
+  `VerticalSlice_Greybox` is generated from it, see below), not in every scene.
 
 ## Scripts and current behavior
 
@@ -373,6 +376,44 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   run the menu again.
 - `ExtractionPoint`: body's grip point inside the radius -> dog lets go, body locked, "SOLDIER EXTRACTED";
   objective line at the top of the screen. Notes: `Docs/CombatZone.md`.
+
+### Vertical slice "Rescue Operation" (Scripts/Editor/VerticalSliceBuilder.cs, Level/, Hazards/)
+- The demo level, layout proposal B (field hospital hub) from `Docs/Layouts/VerticalSlice_MapProposals.html`, built
+  block-only in `Assets/Scenes/VerticalSlice_Greybox.unity` (in Build Settings). **Tools > Vertical Slice > Build
+  Scene** regenerates it from a scene with the Dog set up (CombatZone_Greybox: copies Dog, camera, light, volume,
+  GameAudio; turns every dog mechanic on). Overwrites the scene: change the layout in the builder.
+- 130 x 110 m, X east / Z north (same numbers as the map page). Spawn on the south road (61, 3). Hub = walled field
+  hospital x 44..78, z 38..68 (SafeZone, checkpoint, evac pad at (61, 53), both ExtractionPoints, radius 5). West:
+  bombed houses, survivor 1 at (12, 92). North: walled compound x 40..84, z 76..108, Easy soldier patrol, 5 hiding
+  spots, fallen-soldier props (play dead), tin shutter (bark lure, decoration only), barricade on its gate until
+  survivor 1 is safe, 0.35 x 0.9 m crack in its east wall at z 92 (the only way to the front line). East (x > 84):
+  front line behind a 3.2 m fence: two trenches (0.75 m sandbag parapets), craters, two wrecks + two crates to hide
+  in, 4 sandbag covers along the drag route (square to the MG's line of fire), Normal soldier patrol in the south,
+  survivor 2 at (110, 24), MG nest at (124, 104) aimed at yaw 212, shelling over x 88..128, and the one-way wire gate
+  at x 84, z 52..60 (opens from the east only).
+- **MissionDirector**: steps in order (Reach / FindScent / Extract), objective line at the top, objects switched
+  on/off and checkpoints set per step. Steps: reach the hospital -> find survivor 1 by scent (grabbing him also
+  counts) -> drag him home (opens the compound, wakes its soldier) -> cross the compound and the crack (front-line
+  checkpoint, wakes the front soldier) -> find survivor 2 -> drag him home. Then shelling, MG and soldiers switch off,
+  "The guns fall silent." for `quietMomentTime` 4 s, fade to the end card (time, survivors x / 2, deaths); Return
+  reloads. `ForceCompleteStep()` for tests.
+- **Checkpoint**: within `radius` (or `Activate()`) -> `DogController.SetSpawnPoint`; every later death respawns there.
+  **DogDeath.Kill(dog, cause)**: shared death for hazards (drop, fade, `Respawn`); the Stalker keeps its own routine.
+- **SafeZone**: box; `Stalker.SeesDog` and its hearing ignore a dog inside (chases end at the hospital gate).
+- **ShellingZone**: while the dog is in the box, a shell every 2.5-5 s: whistle + red ring closing in for
+  `warningTime` 2.2 s, then blast (kill radius 2.4 m, push to 5.5 m). 45% aim 1.5-4.5 m from where the dog is going.
+  5 s grace after a respawn; `keepClear` points (survivor 2, checkpoint, gate). Distant booms while the dog is
+  outside (atmosphere). Hidden/escaping dogs are safe. Sounds route to World (louder while listening).
+- **MachineGunNest**: bursts of `burstTime` 2.6 s that sweep the 40 deg cone once (alternating), `pauseTime` 3.6 s,
+  red muzzle glint 1 s before. The dog dies after 0.12 s inside the beam (4 deg) with a clear line of fire; cover
+  (any collider but the dragged body) blocks. Ignores hidden / escaping / playing-dead / safe-zone dogs.
+- **OneWayGate**: opens for good when the dog is within `openRadius` on its forward side; a hint on the other side.
+- Generated sounds (HazardFx): shell whistle, explosion, MG round, distant boom; any can be replaced by a clip field.
+- Tested 2026-12-16 (scripted): drag 1 through the house door and between houses (~70 m) completes the rescue and
+  opens the compound; Easy soldier patrols, can't path to the front line; crack detected; front-line checkpoint;
+  a still dog in the open is shelled within 20 s and respawns at the checkpoint; MG hits an exposed dog 1.4 s into a
+  burst, misses one behind Cover_3 for 3 bursts; gate stays shut from the west, opens from the east during the drag;
+  rescue 2 -> quiet moment -> end card. 0 Console errors. Not yet played with real input (pacing, difficulty).
 
 ### On hold
 - Dog vision (DogVision / MotionTarget: motion glow, focus): parked as draft PR #10 (branch `feature/dog-vision`, notes in its `Docs/VisionMechanic.md`). It conflicts with main (DogController changed a lot since: drag hooks, jump sync): rebase it onto main and resolve the DogController conflicts before reviving it.
