@@ -74,6 +74,23 @@ public class Stalker : MonoBehaviour
     // ============================================================
     // SENSES
     // ============================================================
+    [Header("SLEEP")]
+    [Tooltip("Starts asleep at its spot: it doesn't patrol, see or hear footsteps. Touching it, running close by or " +
+             "barking within range wakes it; it gets up, goes to look, and hunts from there.")]
+    public bool startAsleep = false;
+
+    [Tooltip("The dog touching it (within this distance, meters) wakes it.")]
+    public float wakeTouchDistance = 1.1f;
+
+    [Tooltip("The dog running within this distance wakes it. 0 = running never wakes it. Walking never does.")]
+    public float wakeRunRadius = 3f;
+
+    [Tooltip("Seconds it takes to get up before it moves.")]
+    public float wakeUpTime = 1.2f;
+
+    [Tooltip("After catching the dog it goes back to its spot and falls asleep again (the level resets).")]
+    public bool sleepAgainAfterCatch = true;
+
     [Header("SIGHT")]
     [Tooltip("How far it can see (m).")]
     public float viewDistance = 14f;
@@ -322,6 +339,12 @@ public class Stalker : MonoBehaviour
     /// <summary>Raised when it hears a bark (the bark's position). Used for the dog's "instinct" feedback.</summary>
     public event System.Action<Stalker, Vector3> OnHeardBark;
 
+    /// <summary>Asleep at its spot (see startAsleep).</summary>
+    public bool IsAsleep { get; private set; }
+    /// <summary>Woken up: true = by touch, false = by noise.</summary>
+    public event System.Action<bool> OnWoke;
+    private bool _waking;
+
     /// <summary>Every active stalker.</summary>
     public static readonly List<Stalker> All = new List<Stalker>();
 
@@ -440,12 +463,71 @@ public class Stalker : MonoBehaviour
             Debug.LogWarning("[Stalker] No DogController in the scene: nothing to chase.", this);
 
         EnterPatrol();
+        if (startAsleep)
+            FallAsleep();
+    }
+
+    // ============================================================
+    // SLEEP
+    // ============================================================
+    /// <summary>Stops where it is and sleeps until woken (see startAsleep).</summary>
+    public void FallAsleep()
+    {
+        IsAsleep = true;
+        _waking = false;
+        _awareness = 0f;
+        EndLookAround();
+        if (_agent.isOnNavMesh)
+        {
+            _agent.ResetPath();
+            _agent.isStopped = true;
+        }
+        Log("fell asleep");
+    }
+
+    private void UpdateSleep()
+    {
+        if (target.IsDead || DogHidden || DogEscaping)
+            return;
+        float flat = FlatDistance(transform.position, target.transform.position);
+        if (flat <= wakeTouchDistance)
+            WakeUp(target.transform.position, true);
+        else if (wakeRunRadius > 0f && target.IsRunning && target.CurrentSpeed > 0.1f && flat <= wakeRunRadius)
+            WakeUp(target.transform.position, false);
+    }
+
+    /// <summary>Wakes it: it gets up, then goes to look at 'noise' (and chases if it sees the dog).</summary>
+    public void WakeUp(Vector3 noise, bool touched = false)
+    {
+        if (!IsAsleep)
+            return;
+        IsAsleep = false;
+        Log(touched ? "woken by touch" : "woken by noise");
+        OnWoke?.Invoke(touched);
+        StartCoroutine(WakeRoutine(noise));
+    }
+
+    private IEnumerator WakeRoutine(Vector3 noise)
+    {
+        _waking = true;
+        yield return new WaitForSeconds(wakeUpTime);
+        _waking = false;
+        if (IsAsleep || CurrentState == State.Caught)
+            yield break;
+        _agent.isStopped = false;
+        FaceTowards(noise);
+        EnterInvestigate(noise, barkInvestigateSpeed, true);
     }
 
     private void Update()
     {
-        if (!_ready || target == null || CurrentState == State.Caught || IsAiming)
+        if (!_ready || target == null || CurrentState == State.Caught || IsAiming || _waking)
             return;
+        if (IsAsleep)
+        {
+            UpdateSleep();
+            return;
+        }
 
         float dt = Time.deltaTime;
         UpdateSenses(dt);
@@ -559,6 +641,8 @@ public class Stalker : MonoBehaviour
 
     private void HandleDogHid(HidingSpot spot)
     {
+        if (IsAsleep || _waking)
+            return;
         if (!_ready || spot == null || Time.time < _graceUntil)
             return;
 
@@ -577,6 +661,12 @@ public class Stalker : MonoBehaviour
             return;
         if (FlatDistance(transform.position, position) > range * barkHearingMultiplier)
             return;
+        if (IsAsleep || _waking)
+        {
+            OnHeardBark?.Invoke(this, position);
+            WakeUp(position);
+            return;
+        }
 
         OnHeardBark?.Invoke(this, position);
         Log("heard a bark");
@@ -598,6 +688,8 @@ public class Stalker : MonoBehaviour
 
     private void HandleDogEscaping(EscapePassage passage)
     {
+        if (IsAsleep || _waking)
+            return;
         if (!_ready || passage == null || Time.time - _lastSeenTime > sawHideWindow)
             return;
 
@@ -869,6 +961,8 @@ public class Stalker : MonoBehaviour
         _graceUntil = Time.time + graceAfterRespawn;
         _agent.isStopped = false;
         EnterPatrol();
+        if (startAsleep && sleepAgainAfterCatch)
+            FallAsleep();
 
         yield return Fade(0f);
     }
@@ -1526,7 +1620,7 @@ public class Stalker : MonoBehaviour
         if (screen.z <= 0f)
             return;
 
-        string text = CurrentState.ToString().ToUpper();
+        string text = IsAsleep ? "ASLEEP" : _waking ? "WAKING" : CurrentState.ToString().ToUpper();
         if (CurrentState != State.Chase && _awareness > 0.01f)
             text += $" ({_awareness * 100f:F0}%)";
 

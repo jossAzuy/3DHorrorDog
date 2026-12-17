@@ -47,6 +47,20 @@ public class ScentTrail : MonoBehaviour
     public bool hideWhenFound = true;
 
     // ============================================================
+    // DISCOVERY
+    // ============================================================
+    [Header("DISCOVERY")]
+    [Tooltip("The trail stays hidden until the dog sniffs within 'discoverRadius' of its start (first point). " +
+             "Off = it shows whenever the dog sniffs nearby.")]
+    public bool requireDiscovery = false;
+
+    [Tooltip("How close (meters) the sniffing dog must get to the start to pick up the trail.")]
+    public float discoverRadius = 2.5f;
+
+    [Tooltip("While undiscovered, a faint puff rises from the start when the dog sniffs nearby, so it can be found.")]
+    public bool showStartHint = true;
+
+    // ============================================================
     // PUBLIC STATE
     // ============================================================
     public bool Found { get; private set; }
@@ -59,7 +73,13 @@ public class ScentTrail : MonoBehaviour
     public IReadOnlyList<Vector3> Directions => _directions;
 
     public Vector3 SourcePosition => _samples.Count > 0 ? _samples[_samples.Count - 1] : transform.position;
-    public bool IsVisible => isActiveAndEnabled && !(Found && hideWhenFound);
+    public bool IsVisible => isActiveAndEnabled && !(Found && hideWhenFound) && (!requireDiscovery || Discovered);
+
+    /// <summary>The dog has picked the trail up (always true when requireDiscovery is off).</summary>
+    public bool Discovered { get; private set; }
+    public event System.Action<ScentTrail> OnDiscovered;
+    public static event System.Action<ScentTrail> OnAnyDiscovered;
+    public Vector3 StartPosition => _samples.Count > 0 ? _samples[0] : transform.position;
 
     public const float SampleSpacing = 0.5f;
 
@@ -115,6 +135,16 @@ public class ScentTrail : MonoBehaviour
         Found = true;
         OnFound?.Invoke(this);
         OnAnyFound?.Invoke(this);
+    }
+
+    /// <summary>The dog picked up the trail at its start (DogSmell calls this): it shows from now on.</summary>
+    public void Discover()
+    {
+        if (Discovered)
+            return;
+        Discovered = true;
+        OnDiscovered?.Invoke(this);
+        OnAnyDiscovered?.Invoke(this);
     }
 
     /// <summary>Makes the trail followable again (e.g. after a respawn or for testing).</summary>

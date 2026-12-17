@@ -146,7 +146,7 @@ public static class CombatZoneHidingSpots
     // ============================================================
     // HELPERS
     // ============================================================
-    private static void AddSpot(GameObject go, string prompt, float radius, float yawLimit, float pitchLimit,
+    internal static void AddSpot(GameObject go, string prompt, float radius, float yawLimit, float pitchLimit,
                                 Vector3 hide, Vector3 view, Vector3 exit, float yaw)
     {
         HidingSpot spot = go.AddComponent<HidingSpot>();

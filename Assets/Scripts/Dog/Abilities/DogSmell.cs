@@ -328,6 +328,28 @@ public class DogSmell : MonoBehaviour
 
         foreach (ScentTrail trail in ScentTrail.All)
         {
+            if (trail.requireDiscovery && !trail.Discovered && !(trail.Found && trail.hideWhenFound) && trail.Samples.Count > 0)
+            {
+                // Hidden trail: sniffing at its start picks it up; nearby, a faint puff marks the start.
+                float toStart = FlatDistance(trail.StartPosition, dog);
+                if (toStart <= trail.discoverRadius)
+                {
+                    trail.Discover();
+                    if (showFoundMessage)
+                    {
+                        _message = "Picked up a scent: " + trail.scentName;
+                        _messageTime = Time.time;
+                    }
+                }
+                else
+                {
+                    if (trail.showStartHint && toStart <= smellRadius && Random.value < 3f * dt)
+                        EmitWisp(trail.StartPosition + Flat(Random.insideUnitCircle * 0.4f), Vector3.up * 0.25f, trail.color,
+                                 Mathf.Lerp(0.35f, 0.8f, 1f - toStart / smellRadius), 1f);
+                    continue;
+                }
+            }
+
             if (!trail.IsVisible || trail.Samples.Count == 0)
                 continue;
 
