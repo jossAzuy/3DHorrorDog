@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
+using UnityEngine.Serialization;
 
 /// <summary>
 /// Stalker enemy: patrols, chases the dog relentlessly on sight, and searches hiding spots when it loses it.
@@ -75,15 +76,48 @@ public class Stalker : MonoBehaviour
     // SENSES
     // ============================================================
     [Header("SLEEP")]
-    [Tooltip("Starts asleep at its spot: it doesn't patrol, see or hear footsteps. Touching it, running close by or " +
+    [Tooltip("Starts asleep at its spot: it doesn't patrol, see or hear footsteps. Touching it, noise building up nearby (see Use Noise Meter) or " +
              "barking within range wakes it; it gets up, goes to look, and hunts from there.")]
     public bool startAsleep = false;
 
     [Tooltip("The dog touching it (within this distance, meters) wakes it.")]
     public float wakeTouchDistance = 1.1f;
 
-    [Tooltip("The dog running within this distance wakes it. 0 = running never wakes it. Walking never does.")]
+    [Tooltip("The dog running within this distance wakes it. 0 = running never wakes it. Walking never does. " +
+             "Only used when Use Noise Meter is off.")]
     public float wakeRunRadius = 3f;
+
+    [Tooltip("Noise builds up instead of the instant run rule: what the dog does near it fills a disturbance meter " +
+             "(closer = faster), quiet lets it drain. It stirs at Stir Threshold (warning) and wakes when full. " +
+             "Touch and barks still wake it at once. Off = the old rule (running within Wake Run Radius).")]
+    public bool useNoiseMeter = true;
+
+    [Tooltip("Noise meter: the dog's noise reaches it within this distance (m); full strength right next to it, " +
+             "nothing at the edge.")]
+    public float disturbanceRadius = 7f;
+
+    [Tooltip("Noise meter: meter per second from walking at point-blank range (scaled by distance). Crouch/crawl " +
+             "multiply it by DogCrouch's Noise Multiplier.")]
+    public float walkNoise = 0.12f;
+
+    [Tooltip("Noise meter: meter per second from running at point-blank range.")]
+    public float runNoise = 0.9f;
+
+    [Tooltip("Noise meter: meter per second from dragging a body (moving) at point-blank range.")]
+    public float dragNoise = 0.5f;
+
+    [Tooltip("Noise meter: meter added by one jump landing at point-blank range.")]
+    public float landingNoise = 0.35f;
+
+    [Tooltip("Noise meter: seconds of quiet before the meter starts draining.")]
+    public float drainDelay = 1.5f;
+
+    [Tooltip("Noise meter: meter per second it drains once quiet.")]
+    public float drainRate = 0.15f;
+
+    [Tooltip("Noise meter: it stirs (shifts, mumbles, stops snoring) above this; settles again below it - 0.15.")]
+    [Range(0.1f, 0.95f)]
+    public float stirThreshold = 0.6f;
 
     [Tooltip("Seconds it takes to get up before it moves.")]
     public float wakeUpTime = 1.2f;
@@ -304,8 +338,10 @@ public class Stalker : MonoBehaviour
     // DEBUG
     // ============================================================
     [Header("DEBUG")]
-    [Tooltip("Shows its state above its head.")]
-    public bool showDebugState = true;
+    [Tooltip("Shows its status above its head (ASLEEP / STIRRING + noise %, PATROL, CHASE...). " +
+             "Tools > Enemies > Toggle Status Labels switches it on every enemy in the open scene.")]
+    [FormerlySerializedAs("showDebugState")]
+    public bool showStatusLabel = true;
 
     [Tooltip("Logs state changes to the Console.")]
     public bool logStateChanges = false;
@@ -344,6 +380,15 @@ public class Stalker : MonoBehaviour
     /// <summary>Woken up: true = by touch, false = by noise.</summary>
     public event System.Action<bool> OnWoke;
     private bool _waking;
+
+    /// <summary>Noise meter, 0..1 (1 = wakes). See useNoiseMeter.</summary>
+    public float Disturbance { get; private set; }
+    /// <summary>Asleep but restless (Disturbance above stirThreshold): the warning before it wakes.</summary>
+    public bool IsStirring { get; private set; }
+    /// <summary>Raised when it starts (true) or stops (false) stirring.</summary>
+    public event System.Action<bool> OnStir;
+    private float _lastNoiseTime = -99f;
+    private DogDrag _drag;
 
     /// <summary>Every active stalker.</summary>
     public static readonly List<Stalker> All = new List<Stalker>();
@@ -414,6 +459,8 @@ public class Stalker : MonoBehaviour
             _escape = target.GetComponent<DogEscape>();
             _crouch = target.GetComponent<DogCrouch>();
             _playDead = target.GetComponent<DogPlayDead>();
+            _drag = target.GetComponent<DogDrag>();
+            target.OnLand += OnDogLanded;
         }
 
         _home = transform.position;
@@ -475,6 +522,8 @@ public class Stalker : MonoBehaviour
     {
         IsAsleep = true;
         _waking = false;
+        Disturbance = 0f;
+        SetStirring(false);
         _awareness = 0f;
         EndLookAround();
         if (_agent.isOnNavMesh)
@@ -492,8 +541,58 @@ public class Stalker : MonoBehaviour
         float flat = FlatDistance(transform.position, target.transform.position);
         if (flat <= wakeTouchDistance)
             WakeUp(target.transform.position, true);
+        else if (useNoiseMeter)
+            UpdateDisturbance(flat);
         else if (wakeRunRadius > 0f && target.IsRunning && target.CurrentSpeed > 0.1f && flat <= wakeRunRadius)
             WakeUp(target.transform.position, false);
+    }
+
+    /// <summary>Fills the noise meter from what the dog is doing nearby, drains it when quiet.</summary>
+    private void UpdateDisturbance(float distance)
+    {
+        float rate = 0f;
+        if (!DogPlayingDead && target.CurrentSpeed > 0.1f && target.IsGrounded)
+        {
+            if (_drag != null && _drag.IsDragging)
+                rate = dragNoise;
+            else if (target.IsRunning)
+                rate = runNoise;
+            else
+                rate = walkNoise * (_crouch != null && _crouch.enabled ? _crouch.NoiseMultiplier : 1f);
+        }
+        AddDisturbance(rate * Proximity(distance) * Time.deltaTime);
+
+        if (Time.time - _lastNoiseTime > drainDelay)
+            Disturbance = Mathf.Max(0f, Disturbance - drainRate * Time.deltaTime);
+        SetStirring(IsStirring ? Disturbance > stirThreshold - 0.15f : Disturbance >= stirThreshold);
+    }
+
+    private float Proximity(float distance) => Mathf.Clamp01(1f - distance / Mathf.Max(0.1f, disturbanceRadius));
+
+    private void AddDisturbance(float amount)
+    {
+        if (amount <= 0f || !IsAsleep)
+            return;
+        _lastNoiseTime = Time.time;
+        Disturbance = Mathf.Min(1f, Disturbance + amount);
+        if (Disturbance >= 1f)
+            WakeUp(target.transform.position, false);
+    }
+
+    private void OnDogLanded()
+    {
+        if (!useNoiseMeter || !IsAsleep || target == null || DogHidden || DogEscaping)
+            return;
+        AddDisturbance(landingNoise * Proximity(FlatDistance(transform.position, target.transform.position)));
+    }
+
+    private void SetStirring(bool stirring)
+    {
+        if (stirring == IsStirring)
+            return;
+        IsStirring = stirring;
+        Log(stirring ? "stirring" : "settled");
+        OnStir?.Invoke(stirring);
     }
 
     /// <summary>Wakes it: it gets up, then goes to look at 'noise' (and chases if it sees the dog).</summary>
@@ -502,6 +601,8 @@ public class Stalker : MonoBehaviour
         if (!IsAsleep)
             return;
         IsAsleep = false;
+        SetStirring(false);
+        Disturbance = 0f;
         Log(touched ? "woken by touch" : "woken by noise");
         OnWoke?.Invoke(touched);
         StartCoroutine(WakeRoutine(noise));
@@ -1571,6 +1672,8 @@ public class Stalker : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (target != null)
+            target.OnLand -= OnDogLanded;
         if (_runtimeNavMesh.valid)
             NavMesh.RemoveNavMeshData(_runtimeNavMesh);
     }
@@ -1613,20 +1716,48 @@ public class Stalker : MonoBehaviour
             GUI.color = old;
         }
 
-        if (!showDebugState || Camera.main == null)
+        if (!showStatusLabel || Camera.main == null)
             return;
 
         Vector3 screen = Camera.main.WorldToScreenPoint(transform.position + Vector3.up * 2.4f);
         if (screen.z <= 0f)
             return;
 
-        string text = IsAsleep ? "ASLEEP" : _waking ? "WAKING" : CurrentState.ToString().ToUpper();
+        string text = IsAsleep ? (IsStirring ? "STIRRING" : "ASLEEP") : _waking ? "WAKING" : CurrentState.ToString().ToUpper();
+        if (IsAsleep && useNoiseMeter && Disturbance > 0.01f)
+            text += $" ({Disturbance * 100f:F0}%)";
         if (CurrentState != State.Chase && _awareness > 0.01f)
             text += $" ({_awareness * 100f:F0}%)";
 
         var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
         style.normal.textColor = CurrentState == State.Chase ? Color.red : CurrentState == State.Patrol ? Color.white : Color.yellow;
         GUI.Label(new Rect(screen.x - 80f, Screen.height - screen.y - 12f, 160f, 24f), text, style);
+    }
+
+    /// <summary>Sleepers with the noise meter: a ground ring at Disturbance Radius (always shown, so the level can be
+    /// laid out around it), and the touch radius. In Play mode the ring turns from blue to red as the meter fills.</summary>
+    private void OnDrawGizmos()
+    {
+        if (!startAsleep || !useNoiseMeter || (Application.isPlaying && !IsAsleep))
+            return;
+        float m = Application.isPlaying ? Disturbance : 0f;
+        Gizmos.color = Color.Lerp(new Color(0.4f, 0.75f, 1f, 0.9f), new Color(1f, 0.25f, 0.2f, 1f), m);
+        DrawGroundCircle(transform.position, disturbanceRadius);
+        Gizmos.color = new Color(1f, 0.6f, 0.2f, 0.9f);
+        DrawGroundCircle(transform.position, wakeTouchDistance);
+    }
+
+    private static void DrawGroundCircle(Vector3 center, float radius)
+    {
+        const int segments = 48;
+        Vector3 up = Vector3.up * 0.05f, prev = center + up + new Vector3(radius, 0f, 0f);
+        for (int i = 1; i <= segments; i++)
+        {
+            float a = i * Mathf.PI * 2f / segments;
+            Vector3 p = center + up + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+            Gizmos.DrawLine(prev, p);
+            prev = p;
+        }
     }
 
     private void OnDrawGizmosSelected()
