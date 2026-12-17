@@ -388,21 +388,24 @@ public static class VerticalSliceBuilder
         g.openRadius = 4.5f;
     }
 
-    private static GameObject MachineGun(Transform parent, Vector3 at)
+    // Aimed at the drag route home (yaw 212 = toward the south-west).
+    private static GameObject MachineGun(Transform parent, Vector3 at) => MachineGun(parent, at, 212f, 40f, 68f);
+
+    /// <summary>Sandbagged MG nest at 'at' facing 'yaw', sweeping 'cone' degrees out to 'range' m.</summary>
+    internal static GameObject MachineGun(Transform parent, Vector3 at, float yaw, float cone, float range)
     {
         Transform nest = Group("MG_Nest", parent);
-        // Aimed at the drag route home (yaw 212 = toward the south-west).
-        nest.SetPositionAndRotation(at, Quaternion.Euler(0f, 212f, 0f));
+        nest.SetPositionAndRotation(at, Quaternion.Euler(0f, yaw, 0f));
         Box("Sandbags_Front", nest, new Vector3(0f, 0.5f, 1.4f), new Vector3(3.6f, 1f, 0.8f), _sandbag);
         Box("Sandbags_L", nest, new Vector3(-1.8f, 0.5f, 0.3f), new Vector3(0.8f, 1f, 2.6f), _sandbag);
         Box("Sandbags_R", nest, new Vector3(1.8f, 0.5f, 0.3f), new Vector3(0.8f, 1f, 2.6f), _sandbag);
         Box("Gun", nest, new Vector3(0f, 1.15f, 0.9f), new Vector3(0.3f, 0.25f, 0.9f), _metal);
         Box("Barrel", nest, new Vector3(0f, 1.2f, 1.7f), new Vector3(0.08f, 0.08f, 0.9f), _metal);
-        Transform muzzle = Point(nest, "Muzzle", at + nest.rotation * new Vector3(0f, 1.25f, 2.2f), 212f);
+        Transform muzzle = Point(nest, "Muzzle", at + nest.rotation * new Vector3(0f, 1.25f, 2.2f), yaw);
         MachineGunNest mg = nest.gameObject.AddComponent<MachineGunNest>();
         mg.muzzle = muzzle;
-        mg.coneAngle = 40f;
-        mg.range = 68f;
+        mg.coneAngle = cone;
+        mg.range = range;
         mg.tracerMaterial = _effect;
         return nest.gameObject;
     }
@@ -482,7 +485,7 @@ public static class VerticalSliceBuilder
     // ============================================================
     // PLACEMENT HELPERS
     // ============================================================
-    private static Draggable PlaceSurvivor(Transform parent, string name, Vector3 position, float yaw)
+    internal static Draggable PlaceSurvivor(Transform parent, string name, Vector3 position, float yaw)
     {
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SurvivorPrefabPath);
         if (prefab == null)
@@ -494,7 +497,7 @@ public static class VerticalSliceBuilder
         return go.GetComponent<Draggable>();
     }
 
-    private static GameObject PlaceEnemy(Transform parent, string name, string profilePath, Vector3 position, params Vector3[] patrol)
+    internal static GameObject PlaceEnemy(Transform parent, string name, string profilePath, Vector3 position, params Vector3[] patrol)
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabPath);
         if (prefab == null)
@@ -515,7 +518,7 @@ public static class VerticalSliceBuilder
         return go;
     }
 
-    private static ScentTrail Trail(Transform parent, string name, string scent, params Vector3[] points)
+    internal static ScentTrail Trail(Transform parent, string name, string scent, params Vector3[] points)
     {
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
@@ -528,7 +531,7 @@ public static class VerticalSliceBuilder
         return t;
     }
 
-    private static Checkpoint MakeCheckpoint(Transform parent, string name, Vector3 position, float yaw, float radius, bool onEnter)
+    internal static Checkpoint MakeCheckpoint(Transform parent, string name, Vector3 position, float yaw, float radius, bool onEnter)
     {
         Transform t = Point(parent, name, position, yaw);
         Checkpoint c = t.gameObject.AddComponent<Checkpoint>();
@@ -537,7 +540,7 @@ public static class VerticalSliceBuilder
         return c;
     }
 
-    private static void Crack(Transform parent, string name, Vector3 a, Vector3 b, string prompt)
+    internal static void Crack(Transform parent, string name, Vector3 a, Vector3 b, string prompt)
     {
         var gap = new GameObject(name);
         gap.transform.SetParent(parent, false);
@@ -552,7 +555,7 @@ public static class VerticalSliceBuilder
     // PROPS
     // ============================================================
     /// <summary>Roofless ruined house: floor + walls with door gaps (side N/S/E/W, distance along the side, width).</summary>
-    private static void House(string name, Transform parent, float x0, float z0, float x1, float z1, params (char side, float at, float width)[] doors)
+    internal static void House(string name, Transform parent, float x0, float z0, float x1, float z1, params (char side, float at, float width)[] doors)
     {
         Transform h = Group(name, parent);
         Flat("Floor", h, x0, z0, x1, z1, 0.02f, _concrete);
@@ -575,7 +578,7 @@ public static class VerticalSliceBuilder
     /// Straight wall from a to b (XZ) with openings (distance from a to the opening's center, width, height;
     /// height 0 = full-height gap, otherwise a hole that tall with wall above it).
     /// </summary>
-    private static void Wall(string name, Transform parent, Vector2 a, Vector2 b, float height, float thickness, Material mat,
+    internal static void Wall(string name, Transform parent, Vector2 a, Vector2 b, float height, float thickness, Material mat,
                              params (float at, float width, float height)[] openings)
     {
         Transform w = Group(name, parent);
@@ -613,7 +616,7 @@ public static class VerticalSliceBuilder
     }
 
     /// <summary>A trench: low sandbag parapets either side of a path through the points.</summary>
-    private static void Trench(Transform parent, string name, params Vector2[] points)
+    internal static void Trench(Transform parent, string name, params Vector2[] points)
     {
         Transform t = Group(name, parent);
         for (int i = 0; i < points.Length - 1; i++)
@@ -634,12 +637,12 @@ public static class VerticalSliceBuilder
         }
     }
 
-    private static void SandbagWall(Transform parent, string name, Vector3 center, float length, float yaw)
+    internal static void SandbagWall(Transform parent, string name, Vector3 center, float length, float yaw)
     {
         Rotated(name, parent, center + Vector3.up * 0.5f, new Vector3(length, 1f, 0.7f), yaw, _sandbag);
     }
 
-    private static void Crater(Transform parent, Vector3 center, float radius)
+    internal static void Crater(Transform parent, Vector3 center, float radius)
     {
         Transform c = Group("Crater", parent);
         c.position = center;
@@ -665,7 +668,7 @@ public static class VerticalSliceBuilder
         }
     }
 
-    private static void Tent(Transform parent, string name, Vector3 center, float yaw)
+    internal static void Tent(Transform parent, string name, Vector3 center, float yaw)
     {
         Transform t = Group(name, parent);
         t.SetPositionAndRotation(center, Quaternion.Euler(0f, yaw, 0f));
@@ -673,7 +676,7 @@ public static class VerticalSliceBuilder
         Box("Roof", t, new Vector3(0f, 2.35f, 0f), new Vector3(5.2f, 0.3f, 3.2f), _tent, true, true);
     }
 
-    private static void FallenSoldiers(Transform parent, Vector3 center)
+    internal static void FallenSoldiers(Transform parent, Vector3 center)
     {
         Transform f = Group("FallenSoldiers_PlayDead", parent);
         f.position = center;
@@ -695,14 +698,14 @@ public static class VerticalSliceBuilder
     // ============================================================
     // GEOMETRY HELPERS
     // ============================================================
-    private static Transform Group(string name, Transform parent)
+    internal static Transform Group(string name, Transform parent)
     {
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
         return go.transform;
     }
 
-    private static Transform Point(Transform parent, string name, Vector3 position, float yaw)
+    internal static Transform Point(Transform parent, string name, Vector3 position, float yaw)
     {
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
@@ -711,7 +714,7 @@ public static class VerticalSliceBuilder
     }
 
     /// <summary>Axis-aligned cube spanning min..max in world space.</summary>
-    private static GameObject Block(string name, Transform parent, Vector3 min, Vector3 max, Material mat)
+    internal static GameObject Block(string name, Transform parent, Vector3 min, Vector3 max, Material mat)
     {
         GameObject block = GameObject.CreatePrimitive(PrimitiveType.Cube);
         block.name = name;
@@ -723,13 +726,13 @@ public static class VerticalSliceBuilder
     }
 
     /// <summary>Flat ground marking (no collider: the ground below is walked on).</summary>
-    private static void Flat(string name, Transform parent, float x0, float z0, float x1, float z1, float y, Material mat)
+    internal static void Flat(string name, Transform parent, float x0, float z0, float x1, float z1, float y, Material mat)
     {
         GameObject go = Block(name, parent, new Vector3(x0, y - 0.005f, z0), new Vector3(x1, y, z1), mat);
         Object.DestroyImmediate(go.GetComponent<Collider>());
     }
 
-    private static void Disc(string name, Transform parent, Vector3 center, float radius, float y, Material mat)
+    internal static void Disc(string name, Transform parent, Vector3 center, float radius, float y, Material mat)
     {
         GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         go.name = name;
@@ -740,7 +743,7 @@ public static class VerticalSliceBuilder
         go.GetComponent<Renderer>().sharedMaterial = mat;
     }
 
-    private static void Rotated(string name, Transform parent, Vector3 center, Vector3 size, float yaw, Material mat)
+    internal static void Rotated(string name, Transform parent, Vector3 center, Vector3 size, float yaw, Material mat)
     {
         GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
         go.name = name;
@@ -751,7 +754,7 @@ public static class VerticalSliceBuilder
     }
 
     /// <summary>Cube at a local position of the parent (or world position if the parent is unrotated at the origin).</summary>
-    private static void Box(string name, Transform parent, Vector3 localCenter, Vector3 size, Material mat, bool collider = true, bool local = true)
+    internal static void Box(string name, Transform parent, Vector3 localCenter, Vector3 size, Material mat, bool collider = true, bool local = true)
     {
         GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
         go.name = name;
@@ -764,7 +767,7 @@ public static class VerticalSliceBuilder
             Object.DestroyImmediate(go.GetComponent<Collider>());
     }
 
-    private static void PointLight(string name, Transform parent, Vector3 position, Color color, float range, float intensity)
+    internal static void PointLight(string name, Transform parent, Vector3 position, Color color, float range, float intensity)
     {
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
@@ -779,7 +782,7 @@ public static class VerticalSliceBuilder
     // ============================================================
     // MATERIALS, ATMOSPHERE, BUILD SETTINGS
     // ============================================================
-    private static void CreateMaterials()
+    internal static void CreateMaterials()
     {
         _ground = Cz("CZ_Dirt"); _road = Cz("CZ_Road"); _concrete = Cz("CZ_Concrete"); _wall = Cz("CZ_Wall");
         _wallDark = Cz("CZ_WallDark"); _rubble = Cz("CZ_Rubble"); _sandbag = Cz("CZ_Sandbag"); _metal = Cz("CZ_Metal");
@@ -806,6 +809,15 @@ public static class VerticalSliceBuilder
         }
         AssetDatabase.SaveAssets();
     }
+
+    /// <summary>Material by role for other builders (call CreateMaterials first).</summary>
+    internal static Material Mat(string role) => role switch
+    {
+        "ground" => _ground, "road" => _road, "concrete" => _concrete, "wall" => _wall, "wallDark" => _wallDark,
+        "rubble" => _rubble, "sandbag" => _sandbag, "metal" => _metal, "burnt" => _burnt, "tent" => _tent, "crate" => _crate,
+        "pad" => _pad, "padMark" => _padMark, "beacon" => _beacon, "boundary" => _boundary, "scorch" => _scorch,
+        "effect" => _effect, "body" => _body, _ => null,
+    };
 
     private static Material Cz(string name)
     {

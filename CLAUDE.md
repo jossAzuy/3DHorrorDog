@@ -350,6 +350,11 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   the pack's additive layer. E again lets go. 55% speed, no run/jump/hide/escape. Slope tilt ignores the body.
 - In Neighborhood_Greybox all other systems are off for this test (DogHiding/DogEscape/DogBark/ThreatFeedback/DogSmell
   disabled on the Dog, Stalker and ScentTrail_Owner inactive) - re-enable them to combine.
+- **Drag force** (DogDrag `dragForce`, 0.2-1.5, default 1 = walking speed) x the body's `dragSpeedMultiplier`.
+  Uses `fullStride` and sets `LocomotionSpeed_f` to the real speed / walk speed (clamped 0.3-1.5, negative when
+  walking backward), so the reversed walk's steps match any drag speed.
+- Drag and sniff slow the dog through `SetMoveModifier` (they stack: dragging while sniffing = x0.55 of the drag
+  speed). They used to share `ExternalSpeedMultiplier`, so ending a sniff mid-drag restored full speed and running.
 - Hooks: `DogController.ExternalReverseFacing` / `TravelForward` / `ExternalBlockJump` / `ScriptedMoveInput`,
   `ThirdPersonCamera.TargetYawOffset` (180 while dragging) and `IgnoreCollisionsWith`.
 - Wounded soldier: the Kevin Iglesias male soldier (no rifle) in `WoundedSoldier_Green` (URP Lit, the pack's palette
@@ -436,7 +441,29 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (`wakeTouchDistance` 1.1 m), the dog running within `wakeRunRadius` 3 m (walking never wakes it) or a bark in
   range; gets up for `wakeUpTime` 1.2 s, then investigates the noise (chases if it sees the dog). After a catch it
   goes home and sleeps again (`sleepAgainAfterCatch`). `IsAsleep`, `OnWoke(touched)`, `FallAsleep()`, `WakeUp()`.
-  Debug label shows ASLEEP / WAKING. **EnemySleepVisual**: no sleep clip in the soldier pack, so the chest and
+  Debug label shows ASLEEP / STIRRING (+ meter %) / WAKING.
+- **Noise meter** (Stalker `useNoiseMeter`, on by default since 2026-12-17; off = the old instant run rule): the
+  dog's noise fills `Disturbance` (0..1) x proximity (1 next to it, 0 at `disturbanceRadius` 7 m): walk 0.12/s
+  (x DogCrouch NoiseMultiplier), run 0.9/s, drag 0.5/s, each jump landing +0.35; standing still / playing dead = 0.
+  Drains 0.15/s after 1.5 s of quiet. **Stirs** at `stirThreshold` 0.6 (settles below 0.45): EnemySleepVisual lifts
+  the head halfway, twitches, breathes faster, stops the "z z" and plays a mumble (`stirClip`, generated if empty,
+  routed to Enemies); wakes at 1. Touch and barks still wake at once. Hooks: `Disturbance`, `IsStirring`, `OnStir`.
+  **Feedback** (EnemySleepVisual): the "z z" rise faster as the meter fills (`zSpeedAsleep` 0.35 -> `zSpeedAwake`
+  1.8 rises/s) and stay visible while it stirs; looping snore while asleep (`snoreClip` = the user's
+  `Assets/Audio/Enemy/snore_loop.wav`, trimmed from `snore.wav`: 2.95-15.3 s, 3 snores, seamless; random start per
+  sleeper; 3D up to 14 m; fades out while stirring unless `snoreWhileStirring`); `growlClip` (`growl.wav`) once on
+  waking; `stirClip` = `snore_loud.wav` (the loudest snore of `snore.wav`, 7.08-8.6 s) when it starts stirring.
+  **Restless body** as the meter fills (before stirring): weight shifts / shoulder rolls (`restlessSway` 12 deg at
+  full), head rises (`restlessHeadLift`), breathing speeds up (`breathRate` 0.22 -> 0.55 breaths/s), and a small
+  flinch each time noise reaches it (`flinchAngle` 10). Measured: head sway 1 deg at rest -> 13 deg at 50%. All routed to Enemies (louder while listening). Assigned on both CombatZone_Extended sleepers (and by its
+  builder); the snowy forest sleeper has no clips yet.
+  Status label: Stalker `showStatusLabel` (was `showDebugState`, renamed with FormerlySerializedAs);
+  **Tools > Enemies > Toggle Status Labels** flips it on every enemy in the open scene.
+  Sleep values live on the Stalker, not in StalkerProfile. Gizmo (always drawn for sleepers with the meter): ground
+  ring at `disturbanceRadius` (blue -> red as it fills in Play mode) + orange touch radius. Tested (CombatZone_Extended, scripted): walking the
+  scent trail past the sentry peaks at 17%; pacing 3-4 m from him stirs at ~15 s, wakes at ~32 s; freezing once
+  it stirs lets it settle; dragging survivor 1 away from the area 1 guard barely registers (the drag starts 6 m
+  from him), dragging toward him reached 56%. Running not tested (scripted movement can't run). **EnemySleepVisual**: no sleep clip in the soldier pack, so the chest and
   head slump over the idle pose (with slow breathing) and a "z z" TextMesh rises above the head.
 - **ScentTrail discovery** (`requireDiscovery`, DISCOVERY header; on for both forest trails): hidden until the
   sniffing dog comes within `discoverRadius` 2.5 m of the first point ("Picked up a scent: ..."); while hidden, a
@@ -446,6 +473,31 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (investigate -> chase -> catch), then he sleeps at his spot again; a bark wakes him; patrol loop all reachable;
   drag from the survivor's cabin through its south door completes the level. Waking by running not tested
   (scripted movement can't run).
+
+### Combat zone extended (Scripts/Editor/CombatZoneExtendedBuilder.cs)  (proposal A + user change, 2026-12-17)
+- `Assets/Scenes/CombatZone_Extended_Greybox.unity`, **Tools > Combat Zone Extended > Build Scene**: opens
+  CombatZone_Greybox, saves it under the new name and adds two areas north along the street (48 x 140 m). Area 1 is
+  the original level unchanged except: north wall opened at x 17..30, and its patrol soldier is now a **sleeping
+  guard** leaning on the east wall of the soldier's room (45.4, 35), 4 m from the wounded soldier (`startAsleep`,
+  no patrol, `EnemySleepVisual.leanBack` 10, a new option: hips lean back). The proposals page:
+  `Docs/Layouts/CombatZone_NorthProposals.html`. Change area 1 in CombatZone_Greybox, the rest in the builder.
+- Area 2 (z 48..92, market quarter): forward aid post by the south gate (SafeZone, checkpoint, extraction for
+  survivor 2), schoolhouse + shop row (W), 5 market stalls you hide under + church ruin with survivor 2 (E),
+  sandbag barricade across the street at z 71 (gap x 17..20) with a sleeping sentry behind it (22, 72.3), Easy
+  patrol around the market, fallen soldiers, tin shutter, wreck. Trail 2 passes 3.5 m from the sentry (walk).
+- Area 3 (z 96..140, front line): MG at (22, 137.5) firing down the street (cone 16, range 38), sandbag covers
+  across the street at z 121 with a 3 m gap (cross between bursts), trench open at both ends, craters, shelling
+  over z 98..126, Normal patrol around the bunker with survivor 3, evac helipad NW (8.5, 132.5).
+- User changes 2026-12-17: shelling off (`Shelling_FrontLine` inactive; switch it on to bring the bombs back),
+  survivors dragged at walking speed (`dragSpeedMultiplier` 1 on the three survivors; the WoundedSoldier prefab keeps
+  0.55 for the other scenes), survivor 1 moved to (42.3, 35) so his head is just past the trail's last point.
+- MissionDirector: find S1 -> drag to the pad -> find S2 -> drag to the aid post (checkpoint) -> find S3 (MG and
+  front patrol switch on) -> drag to the helipad -> end card. Builder helpers of VerticalSliceBuilder /
+  CombatZoneGreyboxBuilder are `internal` for it; prefab-instance edits are saved with
+  `PrefabUtility.RecordPrefabInstancePropertyModifications`.
+- Tested 2026-12-17 (scripted, 0 Console errors): all 6 steps complete; guard and sentry stay asleep through the
+  drags/walks; patrol loops and paths between areas complete; MG kills in the gap (~3 s), not behind cover (14 s).
+  One unexplained dog death near the sentry in 1 of 5 walks (not reproduced, no kill event logged).
 
 ### On hold
 - Dog vision (DogVision / MotionTarget: motion glow, focus): parked as draft PR #10 (branch `feature/dog-vision`, notes in its `Docs/VisionMechanic.md`). It conflicts with main (DogController changed a lot since: drag hooks, jump sync): rebase it onto main and resolve the DogController conflicts before reviving it.
