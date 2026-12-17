@@ -69,7 +69,7 @@ public static class CombatZoneHidingSpots
     // ============================================================
     // SPOT TYPES
     // ============================================================
-    private static void Desk(Transform parent, string name, Vector3 center, float yaw)
+    internal static void Desk(Transform parent, string name, Vector3 center, float yaw)
     {
         Transform desk = Group(name, parent, center, yaw);
         const float width = 1.6f, depth = 0.9f, height = 0.76f;
@@ -86,7 +86,7 @@ public static class CombatZoneHidingSpots
     }
 
     /// <summary>Big supply crate lying open on the side facing 'yaw'.</summary>
-    private static void Crate(Transform parent, string name, Vector3 center, float yaw)
+    internal static void Crate(Transform parent, string name, Vector3 center, float yaw)
     {
         Transform crate = Group(name, parent, center, yaw);
         const float width = 1.2f, depth = 1.2f, height = 1f, wall = 0.06f;
@@ -103,7 +103,7 @@ public static class CombatZoneHidingSpots
     }
 
     /// <summary>A burnt van on blocks the dog hides under. It looks out (and comes out) on the side facing 'lookOut'.</summary>
-    private static void Car(Transform parent, string name, Vector3 position, float yaw, Vector3 lookOut)
+    internal static void Car(Transform parent, string name, Vector3 position, float yaw, Vector3 lookOut)
     {
         Transform car = Group(name, parent, position, yaw);
         Material burnt = AssetDatabase.LoadAssetAtPath<Material>("Assets/Greybox/CombatZone/CZ_Burnt.mat");
@@ -120,7 +120,7 @@ public static class CombatZoneHidingSpots
     }
 
     /// <summary>Hiding spot under one of the level's existing wrecks (no new geometry).</summary>
-    private static void WreckSpot(Transform parent, string wreckName, Vector3 lookOut)
+    internal static void WreckSpot(Transform parent, string wreckName, Vector3 lookOut)
     {
         GameObject wreck = GameObject.Find(wreckName);
         if (wreck == null)
@@ -184,6 +184,8 @@ public static class CombatZoneHidingSpots
         box.transform.localPosition = localCenter;
         box.transform.localRotation = Quaternion.Euler(tilt, 0f, 0f);
         box.transform.localScale = size;
+        if (_blue == null)
+            _blue = GetBlueMaterial(); // also used by other builders (VerticalSliceBuilder)
         box.GetComponent<Renderer>().sharedMaterial = material != null ? material : _blue;
         _props.Add(box);
     }
