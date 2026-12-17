@@ -229,7 +229,7 @@ public static class CombatZoneGreyboxBuilder
         point.radius = ExtractionRadius;
     }
 
-    private static void Sandbags(Transform parent, Vector3 a, Vector3 b)
+    internal static void Sandbags(Transform parent, Vector3 a, Vector3 b)
     {
         Transform row = Group("Sandbags", parent);
         Vector3 along = b - a;
@@ -294,7 +294,7 @@ public static class CombatZoneGreyboxBuilder
     }
 
     /// <summary>Broken wall from 'a' to 'b': short pieces of random height, with gaps (distance from 'a', width).</summary>
-    private static void RuinedWall(Transform parent, Vector3 a, Vector3 b, float minHeight, float maxHeight, (float at, float width)[] gaps)
+    internal static void RuinedWall(Transform parent, Vector3 a, Vector3 b, float minHeight, float maxHeight, (float at, float width)[] gaps)
     {
         Transform wall = Group("Wall", parent);
         Vector3 along = b - a;
@@ -341,7 +341,7 @@ public static class CombatZoneGreyboxBuilder
     }
 
     /// <summary>Heap of broken concrete: blocks it (too steep and uneven to walk over).</summary>
-    private static void Pile(Transform parent, Vector3 center, float radius, int count)
+    internal static void Pile(Transform parent, Vector3 center, float radius, int count)
     {
         Transform pile = Group("RubblePile", parent);
         for (int i = 0; i < count; i++)
@@ -356,7 +356,7 @@ public static class CombatZoneGreyboxBuilder
     }
 
     /// <summary>Broken floor/roof slab leaning at an angle; its lowest edge is pushed into the ground (never floats).</summary>
-    private static void Slab(Transform parent, Vector3 center, Quaternion rotation, Vector3 size)
+    internal static void Slab(Transform parent, Vector3 center, Quaternion rotation, Vector3 size)
     {
         GameObject slab = Prop("CollapsedSlab", parent, center, rotation, size, _concrete);
         float lowest = slab.GetComponent<Renderer>().bounds.min.y;
@@ -414,7 +414,7 @@ public static class CombatZoneGreyboxBuilder
         CarWreck(yard, "Wreck_Truck", new Vector3(36.5f, 0f, 24.5f), 100f, true);
     }
 
-    private static void CarWreck(Transform parent, string name, Vector3 position, float yaw, bool truck = false)
+    internal static void CarWreck(Transform parent, string name, Vector3 position, float yaw, bool truck = false)
     {
         Transform car = Group(name, parent);
         car.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
@@ -424,7 +424,7 @@ public static class CombatZoneGreyboxBuilder
         Local(car, "Debris", new Vector3(1.4f, 0.1f, 0.8f), Quaternion.Euler(0f, 30f, 10f), new Vector3(0.6f, 0.15f, 0.9f), _metal);
     }
 
-    private static void Jersey(Transform parent, Vector3 position, float yaw)
+    internal static void Jersey(Transform parent, Vector3 position, float yaw)
     {
         Transform j = Group("ConcreteBarrier", parent);
         j.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
@@ -433,7 +433,7 @@ public static class CombatZoneGreyboxBuilder
     }
 
     /// <summary>Czech hedgehog: three crossed steel beams.</summary>
-    private static void TankTrap(Transform parent, Vector3 position)
+    internal static void TankTrap(Transform parent, Vector3 position)
     {
         Transform t = Group("TankTrap", parent);
         t.SetPositionAndRotation(position, Quaternion.Euler(0f, Range(0f, 360f), 0f));
@@ -442,7 +442,7 @@ public static class CombatZoneGreyboxBuilder
         Local(t, "Beam_C", new Vector3(0f, 0.6f, 0f), Quaternion.Euler(0f, 45f, -45f), new Vector3(1.8f, 0.14f, 0.14f), _metal);
     }
 
-    private static void FireLight(Transform parent, Vector3 position, float intensity)
+    internal static void FireLight(Transform parent, Vector3 position, float intensity)
     {
         var light = new GameObject("FireLight").AddComponent<Light>();
         light.transform.SetParent(parent, false);
@@ -530,6 +530,13 @@ public static class CombatZoneGreyboxBuilder
         var group = new GameObject(name);
         group.transform.SetParent(parent, false);
         return group.transform;
+    }
+
+    /// <summary>Lets another builder use the ruin/prop helpers: loads the materials and seeds the random layout.</summary>
+    internal static void PrepareHelpers(int seed)
+    {
+        _rng = new System.Random(seed);
+        CreateMaterials();
     }
 
     private static void CreateMaterials()

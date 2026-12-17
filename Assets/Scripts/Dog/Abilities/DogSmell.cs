@@ -304,8 +304,11 @@ public class DogSmell : MonoBehaviour
 
         if (_dog != null)
         {
-            _dog.ExternalSpeedMultiplier = value ? sniffSpeedMultiplier : 1f;
-            _dog.ExternalBlockRunning = value && noRunWhileSniffing;
+            // Stacks with other modifiers (drag, crouch) instead of overwriting them.
+            if (value)
+                _dog.SetMoveModifier(this, sniffSpeedMultiplier, noRunWhileSniffing, false);
+            else
+                _dog.ClearMoveModifier(this);
         }
 
         if (value)

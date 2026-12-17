@@ -45,6 +45,12 @@ public class DogDrag : MonoBehaviour
     // DRAGGING
     // ============================================================
     [Header("DRAGGING")]
+    [Tooltip("Drag force: how fast the dog moves while dragging, as a fraction of its walk speed (1 = walking speed). " +
+             "Multiplies each body's own Drag Speed Multiplier (Draggable: lighter/heavier bodies). The walk clip's " +
+             "playback follows the real speed, so the steps match at any value.")]
+    [Range(0.2f, 1.5f)]
+    public float dragForce = 1f;
+
     [Tooltip("Walk backward while dragging (the dog faces the body). Off = walks forward pulling it.")]
     public bool walkBackward = true;
 
@@ -287,8 +293,10 @@ public class DogDrag : MonoBehaviour
             if (cc != null) Physics.IgnoreCollision(cc, c, true);
 
         _dog.ExternalReverseFacing = walkBackward;
-        _dog.ExternalSpeedMultiplier = target.dragSpeedMultiplier;
-        _dog.ExternalBlockRunning = true;
+        // A move modifier (not ExternalSpeedMultiplier): sniffing used to overwrite that value, so stopping a sniff
+        // mid-drag reset the dog to full speed and allowed running.
+        // fullStride: the walk gait plays at any drag speed (slowed or sped up through LocomotionSpeed_f below).
+        _dog.SetMoveModifier(this, target.dragSpeedMultiplier * dragForce, true, true, true);
         _dog.ExternalBlockJump = true;
         if (_slope != null)
             _slope.IgnoreGroundUnder = target.transform;
@@ -342,8 +350,7 @@ public class DogDrag : MonoBehaviour
         if (_dog != null)
         {
             _dog.ExternalReverseFacing = false;
-            _dog.ExternalSpeedMultiplier = 1f;
-            _dog.ExternalBlockRunning = false;
+            _dog.ClearMoveModifier(this);
             _dog.ExternalBlockJump = false;
 
             if (_dog.cameraRig != null)
@@ -383,7 +390,10 @@ public class DogDrag : MonoBehaviour
         // Only while dragging (and once when letting go), so other scripts (crawl) can slow the walk too.
         if (_hasSpeedParam && (IsDragging || _wroteSpeed))
         {
-            _animator.SetFloat(LocomotionSpeedHash, IsDragging && walkBackward ? -1f : 1f);
+            // Step rate follows the real speed (drag force, body weight, sniffing) so the paws don't slide.
+            float rate = IsDragging && _dog != null && _dog.walkSpeed > 0.01f && _dog.CurrentSpeed > 0.05f
+                ? Mathf.Clamp(_dog.CurrentSpeed / _dog.walkSpeed, 0.3f, 1.5f) : 1f;
+            _animator.SetFloat(LocomotionSpeedHash, IsDragging && walkBackward ? -rate : rate);
             _wroteSpeed = IsDragging;
         }
 
