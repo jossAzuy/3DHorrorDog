@@ -94,6 +94,25 @@ public class DogController : MonoBehaviour
     [Range(0f, 180f)]
     public float recenterAngle = 0f;
 
+    [Tooltip("Ledge support: the capsule is narrow (0.21 m) and sits under the middle of a ~1 m dog, so it could stand " +
+             "on an edge with its front or back half in the air. Standing still with the front or rear paws over a " +
+             "drop, the dog steps back onto the surface; balancing on the very edge (nothing under its middle) or " +
+             "with both ends over a drop, it slips off and falls.")]
+    public bool keepBodyOnLedges = true;
+
+    [Tooltip("Where the front / rear paws are, in meters from the dog's middle (forward / backward).")]
+    public Vector2 pawReach = new Vector2(0.27f, 0.23f);
+
+    [Tooltip("A paw counts as unsupported when the ground under it is more than this far below the dog's feet (m). " +
+             "Keep it above step height so stairs and curbs don't count.")]
+    public float ledgeDropTolerance = 0.25f;
+
+    [Tooltip("How fast (m/s) a still dog steps back from an edge it overhangs.")]
+    public float ledgeStepBackSpeed = 0.9f;
+
+    [Tooltip("How fast (m/s) a dog balancing on an edge is pushed off it.")]
+    public float ledgeSlipSpeed = 1.8f;
+
     [Tooltip("Slide along walls: walking into a wall at an angle, the dog turns and walks along it instead of pushing " +
              "into it (its snout used to hit the wall, which pushed it back and played idle: it looked stuck). " +
              "Head-on (see Wall Slide Max Angle) it still stops.")]
@@ -521,6 +540,7 @@ public class DogController : MonoBehaviour
         HandleJumpAndGravity(canMove, dt);
         Move(dt);
         bool probeBlocked = ResolveBodyProbes();
+        KeepBodyOnLedge(wishDir, dt);
         _wallAhead = CheckWallAhead() || probeBlocked;
         UpdateAnimator(wishDir, dt);
         UpdateAirAnimation(dt);
@@ -665,6 +685,9 @@ public class DogController : MonoBehaviour
         _isGrounded = (hitGround || controller.isGrounded) && !_onSteepSlope;
         if (landOnContact && !_wasGrounded && _verticalVelocity < 0f)
             _isGrounded = controller.isGrounded && !_onSteepSlope;
+        // Balancing on an edge (see KeepBodyOnLedge): not standing, so gravity takes the dog off it.
+        if (_slippingOffEdge)
+            _isGrounded = false;
 
         if (_isGrounded)
             _lastGroundedTime = Time.time;
@@ -848,6 +871,96 @@ public class DogController : MonoBehaviour
         float speed = Mathf.Lerp(1f, Mathf.Lerp(1f, alongLength, wallSlideSpeedLoss), weight);
         return bent * (wishDir.magnitude * speed);
     }
+
+    /// <summary>What the dog stands on at its front paws, middle and rear paws (ledge support).</summary>
+    public bool FrontSupported { get; private set; } = true;
+    public bool MiddleSupported { get; private set; } = true;
+    public bool RearSupported { get; private set; } = true;
+
+    /// <summary>
+    /// Keeps the dog from standing with half its body over a drop: a still dog steps back onto the surface; one
+    /// balancing on the edge (nothing under its middle, or both ends over a drop) is pushed off and falls.
+    /// </summary>
+    private void KeepBodyOnLedge(Vector3 wishDir, float dt)
+    {
+        FrontSupported = MiddleSupported = RearSupported = true;
+        _ledgePush = Vector3.zero;
+        bool slipping = _slippingOffEdge;
+        _slippingOffEdge = false;
+        if (!keepBodyOnLedges || controller == null || !controller.enabled || _isDead || IsPlayingDead)
+            return;
+        if (slipping && transform.position.y < _slipStartY - 0.15f)
+            return; // off the edge: falling normally now
+        if (!slipping && (!_isGrounded || _verticalVelocity > 0f))
+            return;
+        Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+        Vector3 feet = transform.position;
+        FrontSupported = HasGroundUnder(feet + forward * pawReach.x, feet.y);
+        RearSupported = HasGroundUnder(feet - forward * pawReach.y, feet.y);
+        MiddleSupported = HasGroundUnder(feet, feet.y);
+
+        if (slipping && !(FrontSupported && MiddleSupported && RearSupported) && Time.time - _slipStartTime < 1f)
+        {
+            // Already slipping: carry on the same way until off (else it would flip to stepping back halfway).
+            _ledgePush = _slipDirection * ledgeSlipSpeed;
+            _slippingOffEdge = true;
+        }
+        else if (!MiddleSupported || (!FrontSupported && !RearSupported))
+        {
+            // Balancing on the edge: off it goes, toward the open side (the end over the drop, else forward).
+            if (!slipping)
+            {
+                _slipStartY = transform.position.y;
+                _slipStartTime = Time.time;
+                _slipDirection = !FrontSupported && RearSupported ? forward
+                               : !RearSupported && FrontSupported ? -forward
+                               : EdgeAwayDirection(feet, forward); // kept until off (no flip-flopping)
+            }
+            _ledgePush = _slipDirection * ledgeSlipSpeed;
+            _slippingOffEdge = true; // next frame counts as airborne
+        }
+        else if ((!FrontSupported || !RearSupported) && wishDir.sqrMagnitude < 0.01f && _currentSpeed < 0.3f)
+        {
+            // Standing still with one end hanging over the drop: step back onto the surface.
+            _ledgePush = (FrontSupported ? forward : -forward) * ledgeStepBackSpeed;
+        }
+        // Applied in the next Move, together with gravity (a separate tiny Move can't get the capsule off a rim).
+    }
+
+    /// <summary>True if there is something to stand on under 'point' within ledgeDropTolerance below feetY.</summary>
+    private bool HasGroundUnder(Vector3 point, float feetY)
+    {
+        Vector3 origin = new Vector3(point.x, feetY + 0.3f, point.z);
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, _ledgeHits, 0.3f + ledgeDropTolerance, groundMask,
+                                            QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            Collider c = _ledgeHits[i].collider;
+            if (c == controller || c.transform.IsChildOf(transform))
+                continue;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Horizontal direction toward the nearest side with nothing to stand on (for slipping off an edge).</summary>
+    private Vector3 EdgeAwayDirection(Vector3 feet, Vector3 forward)
+    {
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        Vector3[] dirs = { right, -right, forward, -forward };
+        for (float d = 0.1f; d <= 0.6f; d += 0.1f)
+            foreach (Vector3 dir in dirs)
+                if (!HasGroundUnder(feet + dir * d, feet.y))
+                    return dir;
+        return forward;
+    }
+
+    private readonly RaycastHit[] _ledgeHits = new RaycastHit[8];
+    private bool _slippingOffEdge;
+    private Vector3 _ledgePush;
+    private float _slipStartY;
+    private Vector3 _slipDirection;
+    private float _slipStartTime;
 
     /// <summary>0..1: how much a wall is bending the dog's path this frame (slide along walls).</summary>
     public float WallSlideAmount { get; private set; }
@@ -1162,6 +1275,9 @@ public class DogController : MonoBehaviour
             velocity += slideDir * slideSpeed;
         }
 
+        // Stepping back from / slipping off an edge (KeepBodyOnLedge).
+        velocity += _ledgePush;
+
         // Knockback from AddImpulse, fading out over time.
         velocity += _knockback;
         _knockback = Vector3.Lerp(_knockback, Vector3.zero, 1f - Mathf.Exp(-knockbackDamping * dt));
@@ -1437,6 +1553,8 @@ public class DogController : MonoBehaviour
         _verticalVelocity = 0f;
         _knockback = Vector3.zero;
         _rootMotionSpeed = 0f;
+        _ledgePush = Vector3.zero;
+        _slippingOffEdge = false;
 
         if (cameraRig != null)
             cameraRig.SnapBehindTarget();
