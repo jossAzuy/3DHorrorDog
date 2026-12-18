@@ -94,6 +94,41 @@ public class DogController : MonoBehaviour
     [Range(0f, 180f)]
     public float recenterAngle = 0f;
 
+    [Tooltip("Turn away from obstacles: when something blocks the way ahead (a wall, an enemy, a prop) and the camera " +
+             "looks elsewhere, pressing W turns the dog toward the camera's direction instead of swinging the camera " +
+             "back and walking into the obstacle. Off = always recenter (old behavior).")]
+    public bool turnAwayWhenBlocked = true;
+
+    [Tooltip("Body probes: the CharacterController is a short upright capsule, but the dog's head reaches ~0.4 m past " +
+             "it (and its rear ~0.1 m). Spheres on the snout, neck and tail base (they follow the animation) push the " +
+             "dog back out of walls, props and enemies, so the head never sinks into them. Off = capsule only.")]
+    public bool bodyProbes = true;
+
+    [Tooltip("Body probes: radius (m) of the snout sphere.")]
+    public float snoutProbeRadius = 0.09f;
+
+    [Tooltip("Body probes: radius (m) of the neck sphere.")]
+    public float neckProbeRadius = 0.12f;
+
+    [Tooltip("Body probes: radius (m) of the rear sphere (tail base; matters when walking backward, e.g. dragging).")]
+    public float rearProbeRadius = 0.1f;
+
+    [Tooltip("Body probes: bones the spheres follow. Empty = found by name (Mouth, neck_C0_2_joint, tail_C0_0_joint).")]
+    public Transform snoutProbe, neckProbe, rearProbe;
+
+    [Tooltip("Turn away from obstacles: how far ahead (m) an obstacle counts as blocking the way.")]
+    public float blockedCheckDistance = 1.2f;
+
+    [Tooltip("Turn away from obstacles: only turn when the camera looks at least this far (degrees) from the dog's " +
+             "facing; smaller angles still recenter.")]
+    [Range(0f, 180f)]
+    public float turnAwayMinAngle = 45f;
+
+    [Tooltip("Turn away from obstacles: share of the walk speed kept while turning away (lower = tighter turn, " +
+             "less chance of brushing the obstacle).")]
+    [Range(0f, 1f)]
+    public float turnAwaySpeed = 0.15f;
+
     [Tooltip("Share of the walk/run speed the dog keeps while it's still turning toward where it should go.\n" +
              "Above 0 the dog walks in an arc while turning, so the walk animation keeps playing.\n" +
              "0 = the dog stops and turns on the spot first (it can look frozen if the camera keeps moving).")]
@@ -320,6 +355,7 @@ public class DogController : MonoBehaviour
 
     private Vector3 _faceDirection; // where the dog should face this frame, even if it isn't moving
     private bool _forwardWasHeld;   // W held last frame (recenter only starts on a fresh press)
+    private bool _turningAway;      // turning away from an obstacle instead of recentering (until facing the new way)
 
     private float _currentSpeed;
     private float _verticalVelocity;
@@ -439,7 +475,8 @@ public class DogController : MonoBehaviour
         HandleSpeed(wishDir, dt);
         HandleJumpAndGravity(canMove, dt);
         Move(dt);
-        _wallAhead = CheckWallAhead();
+        bool probeBlocked = ResolveBodyProbes();
+        _wallAhead = CheckWallAhead() || probeBlocked;
         UpdateAnimator(wishDir, dt);
         UpdateAirAnimation(dt);
     }
@@ -489,9 +526,17 @@ public class DogController : MonoBehaviour
             _forwardWasHeld = forwardHeld;
 
             // (Half a degree minimum, so an already-aligned camera doesn't start a pointless swing.)
-            if (startingToWalk && !cameraRig.IsRecentering &&
-                Vector3.Angle(dogForward, forward) > Mathf.Max(recenterAngle, 0.5f))
-                cameraRig.RecenterBehindTarget();
+            float offAngle = Vector3.Angle(dogForward, forward);
+            if (startingToWalk && !cameraRig.IsRecentering && offAngle > Mathf.Max(recenterAngle, 0.5f))
+            {
+                // Something right in front and the player looks away from it: turn toward the camera instead.
+                if (turnAwayWhenBlocked && offAngle >= turnAwayMinAngle && IsWayAheadBlocked(dogForward))
+                    _turningAway = true;
+                else
+                    cameraRig.RecenterBehindTarget();
+            }
+            if (_turningAway && (!forwardHeld || offAngle < 20f))
+                _turningAway = false;
 
             if (cameraRig.IsRecentering)
             {
@@ -620,6 +665,104 @@ public class DogController : MonoBehaviour
     // ============================================================
     // MOVEMENT
     // ============================================================
+    // ============================================================
+    // BODY PROBES (head / rear outside the capsule)
+    // ============================================================
+    private void FindBodyProbes()
+    {
+        foreach (Transform t in GetComponentsInChildren<Transform>(true))
+        {
+            if (snoutProbe == null && t.name == "Mouth") snoutProbe = t;
+            else if (neckProbe == null && t.name == "neck_C0_2_joint") neckProbe = t;
+            else if (rearProbe == null && t.name == "tail_C0_0_joint") rearProbe = t;
+        }
+    }
+
+    /// <summary>Pushes the dog back if its snout, neck or rear would be inside something solid. Each probe is swept
+    /// out from the capsule's axis (always free, the controller sees to that) to the bone. Returns true if the push
+    /// works against the way the dog is going (it walked its head into something).</summary>
+    private bool ResolveBodyProbes()
+    {
+        if (!bodyProbes || controller == null || !controller.enabled || !_isGrounded)
+            return false;
+        if (snoutProbe == null && neckProbe == null && rearProbe == null)
+            FindBodyProbes();
+
+        Vector3 push = Vector3.zero;
+        PushOut(snoutProbe, snoutProbeRadius, ref push);
+        PushOut(neckProbe, neckProbeRadius, ref push);
+        PushOut(rearProbe, rearProbeRadius, ref push);
+        if (push.sqrMagnitude < 1e-8f)
+            return false;
+
+        controller.Move(push);
+        Vector3 travel = Vector3.ProjectOnPlane(TravelForward, Vector3.up).normalized;
+        return _currentSpeed > 0.05f && Vector3.Dot(push.normalized, travel) < -0.3f;
+    }
+
+    private void PushOut(Transform probe, float radius, ref Vector3 push)
+    {
+        if (probe == null || radius <= 0f)
+            return;
+        Vector3 target = probe.position;
+        // Start on the capsule's axis at the probe's height (inside the capsule, so never inside a wall).
+        Vector3 origin = new Vector3(transform.position.x, target.y, transform.position.z);
+        Vector3 toProbe = target - origin;
+        toProbe.y = 0f;
+        float length = toProbe.magnitude;
+        if (length < 0.01f)
+            return;
+        Vector3 dir = toProbe / length;
+
+        RaycastHit[] hits = Physics.SphereCastAll(origin, radius, dir, length, ~0, QueryTriggerInteraction.Ignore);
+        float deepest = 0f;
+        foreach (RaycastHit hit in hits)
+        {
+            Collider c = hit.collider;
+            if (c == controller || c.transform.IsChildOf(transform) || hit.distance <= 0f)
+                continue;
+            if (Physics.GetIgnoreCollision(controller, c))
+                continue; // the dragged body
+            if (hit.rigidbody != null && !hit.rigidbody.isKinematic && hit.rigidbody.mass < 20f)
+                continue; // loose props get pushed
+            if (hit.normal.y > 0.6f)
+                continue; // ground, ramps, tops of steps
+            deepest = Mathf.Max(deepest, length - hit.distance);
+        }
+        if (deepest <= 0f)
+            return;
+        Vector3 p = -dir * (deepest + 0.005f);
+        // Keep the larger push per axis (several probes can hit the same wall).
+        if (Mathf.Abs(p.x) > Mathf.Abs(push.x)) push.x = p.x;
+        if (Mathf.Abs(p.z) > Mathf.Abs(push.z)) push.z = p.z;
+    }
+
+    /// <summary>True if the dog's capsule would hit a solid collider (not a trigger, not itself or what it drags)
+    /// within blockedCheckDistance along 'direction'.</summary>
+    private bool IsWayAheadBlocked(Vector3 direction)
+    {
+        if (controller == null || direction.sqrMagnitude < 0.0001f)
+            return false;
+        float scale = transform.lossyScale.y;
+        float radius = controller.radius * scale * 0.9f;
+        Vector3 center = transform.position + controller.center * scale;
+        float half = Mathf.Max(0f, controller.height * scale * 0.5f - radius);
+        Vector3 top = center + Vector3.up * half, bottom = center - Vector3.up * half + Vector3.up * controller.stepOffset * scale;
+        RaycastHit[] hits = Physics.CapsuleCastAll(top, bottom, radius, direction.normalized, blockedCheckDistance,
+                                                   ~0, QueryTriggerInteraction.Ignore);
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == controller || hit.collider.transform.IsChildOf(transform))
+                continue;
+            if (hit.rigidbody != null && !hit.rigidbody.isKinematic && hit.rigidbody.mass < 20f)
+                continue; // small loose props get pushed, they don't block
+            if (hit.normal.y > 0.7f)
+                continue; // ground / something to step onto
+            return true;
+        }
+        return false;
+    }
+
     private void HandleRotation(Vector3 wishDir, float dt)
     {
         // Face the movement direction, or, when only A/D are held, the camera's new direction.
@@ -648,7 +791,7 @@ public class DogController : MonoBehaviour
         {
             float facing = Vector3.Dot(TravelForward, wishDir.normalized);
             float facingFactor = Mathf.Clamp01((facing + 0.2f) / 1.2f);
-            targetSpeed *= Mathf.Lerp(minSpeedWhileTurning, 1f, facingFactor);
+            targetSpeed *= Mathf.Lerp(_turningAway ? turnAwaySpeed : minSpeedWhileTurning, 1f, facingFactor);
         }
 
         float control = _isGrounded ? 1f : airControl;

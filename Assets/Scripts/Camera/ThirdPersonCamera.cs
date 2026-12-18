@@ -100,6 +100,38 @@ public class ThirdPersonCamera : MonoBehaviour
     [Tooltip("Meters per second the camera moves back out after an obstacle clears.")]
     public float collisionRecoverySpeed = 4f;
 
+    [Tooltip("Squeeze rise: when a wall pushes the camera close to the dog, it rises and looks down over the dog " +
+             "instead of ending up beside its head (like most third-person games).")]
+    public bool raiseWhenSqueezed = true;
+
+    [Tooltip("Squeeze rise: the camera starts rising when walls push it closer than this (m).")]
+    public float squeezeStartDistance = 1.4f;
+
+    [Tooltip("Squeeze rise: fully raised at this distance (m) or closer.")]
+    public float squeezeFullDistance = 0.5f;
+
+    [Tooltip("Squeeze rise: extra degrees of downward look when fully squeezed.")]
+    public float squeezePitch = 30f;
+
+    [Tooltip("Squeeze rise: how much (m) the point the camera orbits rises when fully squeezed.")]
+    public float squeezeHeight = 0.35f;
+
+    [Tooltip("Squeeze rise: how fast it rises and settles (higher = quicker).")]
+    public float squeezeSharpness = 6f;
+
+    [Tooltip("Fade the dog with a dither when the camera gets too close to it, so the view never shows the inside " +
+             "of its head. Needs Dither Shader (Assets/Shaders/DitherFade.shader).")]
+    public bool fadeTargetWhenClose = true;
+
+    [Tooltip("Dog fade: starts dithering out at this camera distance (m).")]
+    public float fadeStartDistance = 0.95f;
+
+    [Tooltip("Dog fade: fully hidden at this camera distance (m) or closer (its shadow stays).")]
+    public float fadeHiddenDistance = 0.5f;
+
+    [Tooltip("Dog fade: the dither shader. Assign it so builds include it.")]
+    public Shader ditherShader;
+
     // ============================================================
     // RECENTER
     // ============================================================
@@ -217,6 +249,16 @@ public class ThirdPersonCamera : MonoBehaviour
 
     private float _zoomDistance;     // smoothed zoom distance (no collision)
     private float _actualDistance;   // distance after collision
+    private float _squeeze;          // 0..1 smoothed squeeze rise
+    private readonly System.Collections.Generic.List<Renderer> _fadeRenderers = new System.Collections.Generic.List<Renderer>();
+    private readonly System.Collections.Generic.List<Material[]> _fadeOriginals = new System.Collections.Generic.List<Material[]>();
+    private readonly System.Collections.Generic.Dictionary<Material, Material> _ditherCopies =
+        new System.Collections.Generic.Dictionary<Material, Material>();
+    private bool _faded;
+    private static readonly int DitherFadeId = Shader.PropertyToID("_DitherFade");
+
+    /// <summary>0 = dog fully visible, 1 = fully dithered away (camera too close).</summary>
+    public float TargetFade { get; private set; }
 
     private Vector3 _pivot;
     private Vector3 _pivotVelocity;
@@ -302,9 +344,24 @@ public class ThirdPersonCamera : MonoBehaviour
                        - idleZoomIn * _idleBlend;
         wanted = Mathf.Max(wanted, minCollisionDistance + 0.1f);
 
+        // Squeeze rise: measured at the normal angle (not the raised one, or rising would clear the wall and
+        // drop the camera again, back and forth).
+        float squeezeTarget = 0f;
+        if (raiseWhenSqueezed && enableCollision)
+        {
+            Quaternion baseOrbit = Quaternion.Euler(pitch, _currentYaw, 0f);
+            Vector3 baseOrigin = _pivot + baseOrbit * Vector3.right * shoulderOffset;
+            float free = GetCollisionDistance(baseOrigin, baseOrbit * Vector3.back, wanted);
+            if (free < wanted - 0.05f)
+                squeezeTarget = 1f - Mathf.InverseLerp(squeezeFullDistance, Mathf.Max(squeezeFullDistance + 0.01f, squeezeStartDistance), free);
+        }
+        _squeeze = Mathf.Lerp(_squeeze, squeezeTarget, SharpnessToT(squeezeSharpness, dt));
+        float eased = _squeeze * _squeeze * (3f - 2f * _squeeze);
+        pitch = Mathf.Min(pitch + squeezePitch * eased, 85f);
+
         Quaternion orbit = Quaternion.Euler(pitch, _currentYaw, 0f);         // where the camera sits
         Quaternion rotation = Quaternion.Euler(pitch, _currentYaw, _bank);   // how it's tilted
-        Vector3 origin = _pivot + orbit * Vector3.right * shoulderOffset;
+        Vector3 origin = _pivot + Vector3.up * (squeezeHeight * eased) + orbit * Vector3.right * shoulderOffset;
         Vector3 back = orbit * Vector3.back;
 
         float allowed = enableCollision
@@ -318,6 +375,7 @@ public class ThirdPersonCamera : MonoBehaviour
             _actualDistance = Mathf.MoveTowards(_actualDistance, allowed, collisionRecoverySpeed * dt);
 
         transform.SetPositionAndRotation(origin + back * _actualDistance, rotation);
+        UpdateTargetFade();
 
         if (_cam != null)
             _cam.fieldOfView = _baseFov - idleFovZoom * _idleBlend;
@@ -656,6 +714,73 @@ public class ThirdPersonCamera : MonoBehaviour
         }
 
         return Mathf.Max(closest, minCollisionDistance);
+    }
+
+    // ============================================================
+    // DOG FADE (dither when the camera is too close)
+    // ============================================================
+    private void UpdateTargetFade()
+    {
+        float fade = 0f;
+        if (fadeTargetWhenClose && ditherShader != null)
+            fade = 1f - Mathf.InverseLerp(fadeHiddenDistance, Mathf.Max(fadeHiddenDistance + 0.01f, fadeStartDistance), _actualDistance);
+        TargetFade = fade;
+
+        if (fade <= 0.001f)
+        {
+            if (_faded)
+                RestoreTargetMaterials();
+            return;
+        }
+        if (!_faded)
+            SwapToDither();
+        foreach (Material m in _ditherCopies.Values)
+            m.SetFloat(DitherFadeId, fade);
+    }
+
+    private void SwapToDither()
+    {
+        _faded = true;
+        _fadeRenderers.Clear();
+        _fadeOriginals.Clear();
+        foreach (Renderer r in target.GetComponentsInChildren<Renderer>())
+        {
+            if (!(r is SkinnedMeshRenderer) && !(r is MeshRenderer))
+                continue;
+            Material[] originals = r.sharedMaterials;
+            Material[] swapped = new Material[originals.Length];
+            for (int i = 0; i < originals.Length; i++)
+            {
+                Material o = originals[i];
+                if (o == null) continue;
+                if (!_ditherCopies.TryGetValue(o, out Material copy))
+                {
+                    copy = new Material(ditherShader) { name = o.name + " (Dither)" };
+                    copy.CopyPropertiesFromMaterial(o);
+                    _ditherCopies[o] = copy;
+                }
+                swapped[i] = copy;
+            }
+            _fadeRenderers.Add(r);
+            _fadeOriginals.Add(originals);
+            r.sharedMaterials = swapped;
+        }
+    }
+
+    private void RestoreTargetMaterials()
+    {
+        _faded = false;
+        for (int i = 0; i < _fadeRenderers.Count; i++)
+            if (_fadeRenderers[i] != null)
+                _fadeRenderers[i].sharedMaterials = _fadeOriginals[i];
+        _fadeRenderers.Clear();
+        _fadeOriginals.Clear();
+    }
+
+    private void OnDisable()
+    {
+        if (_faded)
+            RestoreTargetMaterials();
     }
 
     // ============================================================
