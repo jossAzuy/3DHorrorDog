@@ -26026,15 +26026,32 @@ MonoBehaviour:
   collisionRadius: 0.2
   minCollisionDistance: 0.3
   collisionRecoverySpeed: 4
+  useCinemachine: 1
+  cmStrategy: 0
+  cmMinimumOcclusionTime: 0.1
+  cmSmoothingTime: 0.4
+  cmDamping: 0.6
+  cmDampingWhenOccluded: 0.05
+  collisionRecoveryDelay: 0.3
+  climbOverObstacles: 1
+  climbMaxPitch: 65
+  climbLiftPerDegree: 0.012
+  climbMinDistance: 1.1
+  climbSharpness: 20
+  climbReleaseDelay: 0.5
+  nearClipPlane: 0.05
+  squeezeMaxPitch: 55
   raiseWhenSqueezed: 1
   squeezeStartDistance: 1.4
   squeezeFullDistance: 0.5
   squeezePitch: 30
   squeezeHeight: 0.35
   squeezeSharpness: 6
+  squeezeMaxDogSpeed: 0.8
+  squeezeDelay: 0.3
   fadeTargetWhenClose: 1
-  fadeStartDistance: 0.95
-  fadeHiddenDistance: 0.5
+  fadeStartDistance: 0.75
+  fadeHiddenDistance: 0.4
   ditherShader: {fileID: 4800000, guid: 755044ec4e6fe6842a905b34b7141f44, type: 3}
   recenterSpeed: 360
   mouseCanInterruptRecenter: 0

@@ -103,11 +103,45 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Orbit around a pivot above the dog; optional mouse-wheel zoom (`enableZoom`); sphere-cast collision.
 - Smoothing: rotation sharpness, `lookInputAveraging` (0.04 s, fixed pan judder), **horizontal follow 0 / vertical follow 0.1** (horizontal lag caused wobble while walking).
 - `AddYaw`, `RecenterBehindTarget` (eased speed, ends only when fully aligned; mouse can't interrupt by default: `mouseCanInterruptRecenter = false`).
+- **Tight spaces** (fixed 2026-12-17): the shoulder offset (0.25 m) and squeeze rise move the collision cast's start
+  away from the pivot; next to a wall (on the shoulder side, ~0.4 m) that start touched the wall, the cast missed it,
+  the camera collapsed to 0.3 m, rose, faded the dog and cut into the wall. Now the offset is shrunk to what fits
+  (sphere cast from the pivot, `_offsetScale`, eases back at 2/s). The camera's near clip is set to `nearClipPlane`
+  0.05 on start (0.3 made the screen corners reach ~0.46 m, past the 0.2 m collision sphere). The squeeze rise
+  stops at `squeezeMaxPitch` 55 deg (it used to add 30 to any pitch, up to near top-down).
+  Running past a corner/block with the camera on its side pulled the camera to 0.6-0.8 m, which set off the rise
+  (40 deg) and the fade (up to 100%): the rise now needs a slow dog (`squeezeMaxDogSpeed` 0.8 m/s) squeezed for
+  `squeezeDelay` 0.3 s, and the fade starts closer (0.75 -> 0.4 m; scene values updated). Measured: corner runs keep
+  pitch 12, fade <= 0.37; standing nose to a wall still rises to 42 deg (fade 0.64).
+- **Climb over low obstacles** (`climbOverObstacles`, 2026-12-17): when the camera doesn't fit (or can't see the
+  dog's chest) at the current angle, it tries tilting up in 8 deg steps (up to `climbMaxPitch` 65) with the orbit
+  point rising `climbLiftPerDegree` 0.012 m per degree above 10, and takes the angle with the most room (up to
+  `climbMinDistance` 1.1 m) and a clear view; tilts up fast (`climbSharpness` 20), holds `climbReleaseDelay` 0.5 s,
+  settles slowly. `collisionRecoveryDelay` 0.3 s before moving back out (no pumping past edges). The shoulder
+  offset now keeps a 0.25 m margin from walls (it left the cast scraping the wall). Tested in an inner corner
+  (wreck 1.4 m + wall 1.1 m, dog 0.45 m from both), 360 deg sweeps at pitch -10/12/30/45: before, 1.2 m jumps,
+  0.3 m, dog fully faded; after, no jumps, >= 0.83 m, no fade. Known: some angles show the dog partly behind an
+  obstacle edge; stopping at the tightest angle can still pull the camera in. Tall walls still use the squeeze rise.
+  New camera fields keep their old in-memory value in an open scene: set them on the camera when changing defaults.
+- **Cinemachine hybrid** (`useCinemachine`, on; prototype 2026-12-18; package `com.unity.cinemachine` 3.1.8):
+  ThirdPersonCamera still computes the wanted pose (orbit, recenter, drag/crouch offsets, idle framing, bank, climb,
+  squeeze rise, shoulder fit) and hands it to a runtime `CM Dog Camera` (CinemachineCamera, no Body/Aim, LookAt =
+  runtime `CM Look Target` at the orbit point) with a **CinemachineDeoccluder** (`cmStrategy` Pull Camera Forward,
+  `cmMinimumOcclusionTime` 0.1, `cmSmoothingTime` 0.4, `cmDamping` 0.6, `cmDampingWhenOccluded` 0.05). The
+  CinemachineBrain is added to the Main Camera at runtime in ManualUpdate mode: ThirdPersonCamera calls
+  `ManualUpdate()` right after setting the pose (exact order, no execution-order changes), then the dog fade reads
+  the final distance. The brain is disabled while ThirdPersonCamera is disabled (DogHiding drives the camera then)
+  and `PreviousStateIsValid = false` on SnapBehindTarget / re-enable. The Deoccluder ignores the tag `Player`: the
+  dog's colliders get it at setup, the dragged body (`IgnoreCollisionsWith`) while dragged (old tags restored).
+  Off = our own collision (instant snap in). Measured (inner corner sweeps, walls): Preserve Camera Height /
+  Distance alone swung the camera to -88..86 deg pitch and 0.12 m in tight corners; Pull Forward alone was smooth
+  but dove into the dog (fade 1); with our climb first, both modes score alike (no jumps > 0.27 m, >= 0.88 m, no
+  fade, dog visible); Cinemachine moves in damped instead of snapping. Hiding in/out tested with it on.
 - **Squeeze rise** (`raiseWhenSqueezed`, added 2026-12-17): when walls push the camera closer than
   `squeezeStartDistance` (1.4 m, measured at the normal angle so it doesn't oscillate), it rises (`squeezeHeight`
   0.35 m) and looks down (`squeezePitch` +30 deg) over the dog, full at `squeezeFullDistance` 0.5 m. Measured: dog
   nose to a wall, camera on the wall side -> 0.53 m, pitch 12 -> 42 deg, back to normal when swung behind.
-- **Dog fade** (`fadeTargetWhenClose`): from `fadeStartDistance` 0.95 m to `fadeHiddenDistance` 0.5 m the dog's
+- **Dog fade** (`fadeTargetWhenClose`): from `fadeStartDistance` 0.75 m to `fadeHiddenDistance` 0.4 m the dog's
   materials are swapped for copies of `Assets/Shaders/DitherFade.shader` (Hidden/DogHorror/DitherFade: URP PBR
   lighting with the same _BaseMap/_BaseColor, 4x4 Bayer screen dither, dithered depth passes, Lit's shadow pass so
   the shadow stays), restored when the camera backs off. `ditherShader` must be assigned (done on CombatZone_Extended's
