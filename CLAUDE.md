@@ -73,6 +73,17 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Direction: camera-relative. **AD Input Mode**: Turn Camera (A/D rotate the camera, the dog follows) / Camera Relative / Disabled (user uses **Disabled**: mouse steers).
 - **S is disabled** (`enableBackwardInput = false`).
 - **Recenter on start**: on every fresh press of W, if the camera isn't behind the dog (Recenter Angle = 0 -> any angle), the camera swings behind the dog and the dog walks straight. The dog must **never turn its body to start walking** - the user explicitly wants camera repositioning instead of body rotation.
+- **Body probes** (`bodyProbes`, on; added 2026-12-17): the capsule (radius 0.21 m world) leaves the head ~0.4 m
+  outside it, so the snout sank into walls/enemies. Spheres on `Mouth` (0.09), `neck_C0_2_joint` (0.12) and
+  `tail_C0_0_joint` (0.1), swept from the capsule axis to the bone after each Move, push the dog back out (ignores
+  triggers, ground-like normals, loose props < 20 kg and the dragged body); a push against the travel direction
+  counts as a wall ahead (idle animation). Measured: snout 0.26 m inside a wall / the sentry before, 0.09 m short after.
+- **Turn away when blocked** (`turnAwayWhenBlocked`, on; added 2026-12-17): if a fresh W press would recenter the
+  camera but something solid is within `blockedCheckDistance` (1.2 m, capsule cast; ignores triggers, the ground,
+  loose props under 20 kg and the dragged body) straight ahead, and the camera looks at least `turnAwayMinAngle`
+  (45 deg) away from the dog's facing, the dog turns toward the camera instead (at `turnAwaySpeed` 0.15 of walk
+  speed until within 20 deg), so the player can back away from a sleeping enemy or a wall. Elsewhere the recenter
+  rule above still applies. Tested: blocked 0.9 m in front of the sentry and 0.7 m from a wall, clear at 1.6 / 1.4 m.
 - `minSpeedWhileTurning` (0.5): the dog keeps walking in an arc while turning, so it never looks frozen.
 - Root motion: Apply Root Motion stays ON; `OnAnimatorMove` (via `DogRootMotionRelay` if the Animator is on a child) reads `animator.deltaPosition` without applying it. **Root Motion Mode**: Code Driven (Walk/Run Speed) or Animation Driven (speed from the clip, smoothed by `rootMotionSmoothing`, falls back to code speed if clips report no root motion).
 - `Movement_f` is driven by the **wanted** speed (not actual velocity - that deadlocked Animation Driven mode). A wall check sets it to idle only for head-on walls **taller than Step Offset**.
@@ -92,6 +103,15 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Orbit around a pivot above the dog; optional mouse-wheel zoom (`enableZoom`); sphere-cast collision.
 - Smoothing: rotation sharpness, `lookInputAveraging` (0.04 s, fixed pan judder), **horizontal follow 0 / vertical follow 0.1** (horizontal lag caused wobble while walking).
 - `AddYaw`, `RecenterBehindTarget` (eased speed, ends only when fully aligned; mouse can't interrupt by default: `mouseCanInterruptRecenter = false`).
+- **Squeeze rise** (`raiseWhenSqueezed`, added 2026-12-17): when walls push the camera closer than
+  `squeezeStartDistance` (1.4 m, measured at the normal angle so it doesn't oscillate), it rises (`squeezeHeight`
+  0.35 m) and looks down (`squeezePitch` +30 deg) over the dog, full at `squeezeFullDistance` 0.5 m. Measured: dog
+  nose to a wall, camera on the wall side -> 0.53 m, pitch 12 -> 42 deg, back to normal when swung behind.
+- **Dog fade** (`fadeTargetWhenClose`): from `fadeStartDistance` 0.95 m to `fadeHiddenDistance` 0.5 m the dog's
+  materials are swapped for copies of `Assets/Shaders/DitherFade.shader` (Hidden/DogHorror/DitherFade: URP PBR
+  lighting with the same _BaseMap/_BaseColor, 4x4 Bayer screen dither, dithered depth passes, Lit's shadow pass so
+  the shadow stays), restored when the camera backs off. `ditherShader` must be assigned (done on CombatZone_Extended's
+  Main Camera) so builds include it. `TargetFade` 0..1.
 - Dynamic effects (each toggleable): idle framing (after 1 s still: closer, narrower FOV, look toward where the dog looks, lower), recenter arc (rises and pulls back mid-swing), pan bank (slight roll when turning).
 
 ### DogSlopeAlignment.cs  (working)

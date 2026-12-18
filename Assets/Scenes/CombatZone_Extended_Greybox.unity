@@ -22650,6 +22650,17 @@ MonoBehaviour:
   keyboardTurnSpeed: 90
   recenterCameraOnStart: 1
   recenterAngle: 0
+  turnAwayWhenBlocked: 1
+  bodyProbes: 1
+  snoutProbeRadius: 0.09
+  neckProbeRadius: 0.12
+  rearProbeRadius: 0.1
+  snoutProbe: {fileID: 0}
+  neckProbe: {fileID: 0}
+  rearProbe: {fileID: 0}
+  blockedCheckDistance: 1.2
+  turnAwayMinAngle: 45
+  turnAwaySpeed: 0.15
   minSpeedWhileTurning: 0.5
   enableBackwardInput: 0
   airControl: 0.4
@@ -26015,6 +26026,16 @@ MonoBehaviour:
   collisionRadius: 0.2
   minCollisionDistance: 0.3
   collisionRecoverySpeed: 4
+  raiseWhenSqueezed: 1
+  squeezeStartDistance: 1.4
+  squeezeFullDistance: 0.5
+  squeezePitch: 30
+  squeezeHeight: 0.35
+  squeezeSharpness: 6
+  fadeTargetWhenClose: 1
+  fadeStartDistance: 0.95
+  fadeHiddenDistance: 0.5
+  ditherShader: {fileID: 4800000, guid: 755044ec4e6fe6842a905b34b7141f44, type: 3}
   recenterSpeed: 360
   mouseCanInterruptRecenter: 0
   enableIdleFraming: 0
