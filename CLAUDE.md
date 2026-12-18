@@ -98,6 +98,18 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   motion (which DogController ignores), so here they sink into or float above the ground. `Grounded_b` is kept true.
   With the original Synty controller (no `JumpSpeed_f`) jumps still sync their start/landing but not the duration, and
   there is no falling pose.
+- **Landing recovery** (`waitForLandingAnimation`, on; 2026-12-18): no new jump while the dog is on the ground and the
+  animator is still in (or blending into) a Jump state, i.e. the landing of the jump/fall clip is playing; capped at
+  `landingRecoveryMaxTime` 0.5 s after touchdown. The running jump clip blends out to Locomotion 0.13 s after
+  touchdown (over 0.45 s), so the blend out counts as landing until `landingBlendOutPortion` (0.6) of it is done.
+  `jumpBufferTime` 0.3 s: a press during the landing (or just before touchdown) jumps as soon as it's allowed.
+  Measured (next jump after touchdown, before -> after): standing 0 -> 0.29 s, 3 m fall 0 -> 0.30 s, walking
+  0 -> 0.50 s (cap), running 0 / 0.14 -> 0.41 s. `ScriptedRun` (with `ScriptedMoveInput`) runs from scripts/tests.
+- **Landing on contact** (`landOnContact`, on; 2026-12-18): the ground check reaches ~0.25 m below the dog (it mixes
+  the controller's local sizes with the 0.7 scale; that reach keeps the dog glued to stairs/slopes while walking, so
+  it was left alone). Coming down from the air, the dog now lands only on `controller.isGrounded`; before, the landing
+  started 0.24 m up and the body slid down at the grounded -2 m/s while the landing clip already played.
+  `InJumpAnimation` = the animator is in / blending with a Jump state.
 
 ### ThirdPersonCamera.cs
 - Orbit around a pivot above the dog; optional mouse-wheel zoom (`enableZoom`); sphere-cast collision.
@@ -155,6 +167,13 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - What was wrong: (1) Body Root was set to the Dog object itself, so the whole Dog (CharacterController included) was tilted
   and fought DogController's rotation -> looked level. Body Root must be `base_joint`; the script now auto-switches to it
   (with a warning) if Body Root is the Dog. (2) The CharacterController size made the legs sink (see Scene setup).
+- **Paws above ground on landing** (`keepPawsAboveGround`, on; 2026-12-18): the jump clips' landing crouches as if the
+  body moved down (vertical root motion, ignored here) and their legs reach below the body before touchdown, so the
+  paws went 8-12 cm into the ground. During jump clips (`DogController.InJumpAnimation`) the body is lifted at once by
+  the lowest paw's depth below the ground (+ `pawClearance` 0.01, ground probed under each paw; paws = leaf bones
+  named foot/paw/toe) and comes back down at `pawLiftReleaseSpeed` 3 m/s (an eased release left the paws floating
+  ~10 cm). Measured after touchdown (lowest paw): standing -0.087 -> +0.009, walking -0.124 -> +0.010, running
+  -0.077 -> +0.005, 2.5 m fall -> +0.010; no floating except the gallop's own all-paws-up phase.
 - Diagnostics: `showDebugInfo` overlay (top-right), `forceTestPitch` (forces a fixed 20 deg nose-up and disables roll/lowering -
   diagnostic only, keep off), `logToConsole` + `logInterval` (`[SlopeLog]` lines + a setup report listing Animators and scripts
   on the Dog; also reports "bone moved after LateUpdate" to detect anything overriding the tilt). Keep logging off normally.

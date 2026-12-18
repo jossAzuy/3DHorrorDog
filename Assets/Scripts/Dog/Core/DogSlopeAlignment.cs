@@ -69,6 +69,18 @@ public class DogSlopeAlignment : MonoBehaviour
     [Tooltip("Most the body can be lowered, in meters.")]
     public float maxSnapDown = 0.2f;
 
+    [Tooltip("During jump / fall / landing clips, lifts the body so no paw goes below the ground. The jump clips' " +
+             "landing crouches as if the body moved down (vertical root motion, which the dog ignores), which put " +
+             "the paws up to 12 cm into the ground.")]
+    public bool keepPawsAboveGround = true;
+
+    [Tooltip("Lowest a paw bone may sit above the ground while landing (m). Standing still they sit ~1 cm above.")]
+    public float pawClearance = 0.01f;
+
+    [Tooltip("How fast (m/s) the body comes back down once the paws are clear again (the lift itself is instant). " +
+             "Slower = the paws float above the ground after landing.")]
+    public float pawLiftReleaseSpeed = 3f;
+
     // ============================================================
     // DEBUG
     // ============================================================
@@ -196,6 +208,7 @@ public class DogSlopeAlignment : MonoBehaviour
         _offsetY = Mathf.Lerp(_offsetY, targetOffset, t);
 
         Apply();
+        ApplyPawLift(grounded, dt);
 
         _lastSetLocalRotation = bodyRoot.localRotation;
         _lastSetLocalPosition = bodyRoot.localPosition;
@@ -299,6 +312,52 @@ public class DogSlopeAlignment : MonoBehaviour
         _appliedTilt = tilt;
         _appliedOffset = offset;
         _applied = true;
+    }
+
+    private Transform[] _paws;
+    private float _pawLift;
+
+    /// <summary>Raises the body by however much the lowest paw is below the ground (jump clips only).</summary>
+    private void ApplyPawLift(bool grounded, float dt)
+    {
+        float target = 0f;
+        if (keepPawsAboveGround && grounded && dog != null && dog.InJumpAnimation && !forceTestPitch)
+        {
+            if (_paws == null)
+                _paws = FindPaws();
+            foreach (Transform paw in _paws)
+            {
+                float groundY = Probe(new Vector3(paw.position.x, transform.position.y, paw.position.z), float.NaN, out bool hit, 0);
+                if (hit)
+                    target = Mathf.Max(target, groundY + pawClearance - paw.position.y);
+            }
+        }
+        // Up at once (never visibly in the ground), down smoothly.
+        _pawLift = target >= _pawLift ? target : Mathf.MoveTowards(_pawLift, target, pawLiftReleaseSpeed * dt);
+        if (_pawLift < 0.0005f)
+        {
+            _pawLift = 0f;
+            return;
+        }
+
+        Vector3 lift = bodyRoot.parent != null
+            ? bodyRoot.parent.InverseTransformVector(new Vector3(0f, _pawLift, 0f))
+            : new Vector3(0f, _pawLift, 0f);
+        bodyRoot.localPosition += lift;
+        _appliedOffset += lift; // undone with the rest next Update
+    }
+
+    /// <summary>The 4 paw bones: the last bone of each leg named foot/paw/toe (not IK helpers).</summary>
+    private Transform[] FindPaws()
+    {
+        var list = new System.Collections.Generic.List<Transform>();
+        foreach (Transform t in bodyRoot.GetComponentsInChildren<Transform>())
+        {
+            string n = t.name.ToLowerInvariant();
+            if (t.childCount == 0 && !n.StartsWith("ik_") && (n.Contains("foot") || n.Contains("paw") || n.Contains("toe")))
+                list.Add(t);
+        }
+        return list.ToArray();
     }
 
     private void Undo()
