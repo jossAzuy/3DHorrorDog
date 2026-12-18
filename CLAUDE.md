@@ -84,6 +84,14 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (45 deg) away from the dog's facing, the dog turns toward the camera instead (at `turnAwaySpeed` 0.15 of walk
   speed until within 20 deg), so the player can back away from a sleeping enemy or a wall. Elsewhere the recenter
   rule above still applies. Tested: blocked 0.9 m in front of the sentry and 0.7 m from a wall, clear at 1.6 / 1.4 m.
+- **Slide along walls** (`slideAlongWalls`, on; 2026-12-18): walking into a wall at an angle, the snout probe pushed
+  the dog back and counted as a wall ahead (idle animation): it looked stuck (30 deg: 0.24 m/s, idle 92%; 45+ deg
+  ~0). Now a capsule cast along the wanted direction (`wallSlideDistance` 0.5 m, from step height up, ignores ground,
+  triggers, props < 20 kg) bends it along the wall, fully within the first third of the distance, so the dog turns
+  parallel and walks beside it; speed x `wallSlideSpeedLoss` (0.5) of the lost component. Steeper than
+  `wallSlideMaxAngle` (70 deg) it stops as before. Off while dragging (reverse facing) or airborne.
+  `WallSlideAmount` 0..1. Measured on a straight wall: walk 15/30/45/60 deg -> 1.38/1.46/1.33/1.16 m/s (walk 1.6),
+  run 30/60 -> 4.08/3.27 m/s, idle 0%, facing parallel, snout never in the wall; 75 deg still stops.
 - `minSpeedWhileTurning` (0.5): the dog keeps walking in an arc while turning, so it never looks frozen.
 - Root motion: Apply Root Motion stays ON; `OnAnimatorMove` (via `DogRootMotionRelay` if the Animator is on a child) reads `animator.deltaPosition` without applying it. **Root Motion Mode**: Code Driven (Walk/Run Speed) or Animation Driven (speed from the clip, smoothed by `rootMotionSmoothing`, falls back to code speed if clips report no root motion).
 - `Movement_f` is driven by the **wanted** speed (not actual velocity - that deadlocked Animation Driven mode). A wall check sets it to idle only for head-on walls **taller than Step Offset**.

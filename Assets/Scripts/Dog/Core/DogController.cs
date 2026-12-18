@@ -94,6 +94,21 @@ public class DogController : MonoBehaviour
     [Range(0f, 180f)]
     public float recenterAngle = 0f;
 
+    [Tooltip("Slide along walls: walking into a wall at an angle, the dog turns and walks along it instead of pushing " +
+             "into it (its snout used to hit the wall, which pushed it back and played idle: it looked stuck). " +
+             "Head-on (see Wall Slide Max Angle) it still stops.")]
+    public bool slideAlongWalls = true;
+
+    [Tooltip("Angle into the wall (0 = along it, 90 = head-on) up to which the dog slides along it. Steeper = it stops.")]
+    [Range(0f, 90f)] public float wallSlideMaxAngle = 70f;
+
+    [Tooltip("How far ahead of the capsule (m) a wall starts bending the dog's path. The snout sticks out ~0.4 m.")]
+    public float wallSlideDistance = 0.5f;
+
+    [Tooltip("Speed along the wall: 0 = full walk/run speed whatever the angle, 1 = only the part of the push that " +
+             "goes along the wall (slow at steep angles).")]
+    [Range(0f, 1f)] public float wallSlideSpeedLoss = 0.5f;
+
     [Tooltip("Turn away from obstacles: when something blocks the way ahead (a wall, an enemy, a prop) and the camera " +
              "looks elsewhere, pressing W turns the dog toward the camera's direction instead of swinging the camera " +
              "back and walking into the obstacle. Off = always recenter (old behavior).")]
@@ -500,6 +515,7 @@ public class DogController : MonoBehaviour
             _faceDirection = Vector3.zero;
         }
 
+        wishDir = SlideAlongWalls(wishDir);
         HandleRotation(wishDir, dt);
         HandleSpeed(wishDir, dt);
         HandleJumpAndGravity(canMove, dt);
@@ -770,6 +786,71 @@ public class DogController : MonoBehaviour
         if (Mathf.Abs(p.x) > Mathf.Abs(push.x)) push.x = p.x;
         if (Mathf.Abs(p.z) > Mathf.Abs(push.z)) push.z = p.z;
     }
+
+    /// <summary>
+    /// Walking into a wall at an angle: bends the wanted direction along the wall (more the closer the wall), so the
+    /// dog turns and walks beside it instead of pushing its snout into it. Head-on walls are left alone (it stops).
+    /// </summary>
+    private Vector3 SlideAlongWalls(Vector3 wishDir)
+    {
+        WallSlideAmount = 0f;
+        if (!slideAlongWalls || !_isGrounded || ExternalReverseFacing || controller == null || wishDir.sqrMagnitude < 0.0001f)
+            return wishDir;
+
+        Vector3 dir = wishDir.normalized;
+        float scale = transform.lossyScale.y;
+        float radius = controller.radius * scale * 0.9f;
+        Vector3 center = transform.position + controller.center * scale;
+        float half = Mathf.Max(0f, controller.height * scale * 0.5f - radius);
+        Vector3 top = center + Vector3.up * half;
+        Vector3 bottom = center - Vector3.up * half + Vector3.up * controller.stepOffset * scale; // steps aren't walls
+        if (bottom.y > top.y)
+            bottom = top;
+
+        RaycastHit[] hits = Physics.CapsuleCastAll(top, bottom, radius, dir, wallSlideDistance, groundMask,
+                                                   QueryTriggerInteraction.Ignore);
+        float nearest = float.MaxValue;
+        Vector3 wallNormal = Vector3.zero;
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == controller || hit.collider.transform.IsChildOf(transform) || hit.distance <= 0f)
+                continue;
+            if (hit.rigidbody != null && !hit.rigidbody.isKinematic && hit.rigidbody.mass < 20f)
+                continue; // small loose props get pushed
+            if (Vector3.Angle(hit.normal, Vector3.up) <= controller.slopeLimit)
+                continue; // ground, ramps
+            if (hit.distance < nearest)
+            {
+                nearest = hit.distance;
+                wallNormal = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+            }
+        }
+        if (wallNormal.sqrMagnitude < 0.5f)
+            return wishDir;
+
+        float into = -Vector3.Dot(dir, wallNormal);        // 1 = head-on
+        if (into <= 0.01f)
+            return wishDir;                                   // already going along / away
+        float angle = Mathf.Asin(Mathf.Clamp01(into)) * Mathf.Rad2Deg; // 0 = along the wall, 90 = head-on
+        if (angle > wallSlideMaxAngle)
+            return wishDir;                                   // head-on: stop as before
+
+        Vector3 along = Vector3.ProjectOnPlane(dir, wallNormal);
+        float alongLength = along.magnitude;
+        if (alongLength < 0.001f)
+            return wishDir;
+        along /= alongLength;
+
+        // Full effect within the first third of the distance, none at its end (no snap when the wall comes up).
+        float weight = 1f - Mathf.InverseLerp(wallSlideDistance * 0.33f, wallSlideDistance, nearest);
+        WallSlideAmount = weight;
+        Vector3 bent = Vector3.Slerp(dir, along, weight);
+        float speed = Mathf.Lerp(1f, Mathf.Lerp(1f, alongLength, wallSlideSpeedLoss), weight);
+        return bent * (wishDir.magnitude * speed);
+    }
+
+    /// <summary>0..1: how much a wall is bending the dog's path this frame (slide along walls).</summary>
+    public float WallSlideAmount { get; private set; }
 
     /// <summary>True if the dog's capsule would hit a solid collider (not a trigger, not itself or what it drags)
     /// within blockedCheckDistance along 'direction'.</summary>
