@@ -1,4 +1,5 @@
 using UnityEngine;
+using Unity.Cinemachine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -100,6 +101,64 @@ public class ThirdPersonCamera : MonoBehaviour
     [Tooltip("Meters per second the camera moves back out after an obstacle clears.")]
     public float collisionRecoverySpeed = 4f;
 
+    [Tooltip("Cinemachine (prototype): this script still decides where the camera wants to be (orbit, recenter, drag " +
+             "and crouch offsets, idle framing, climb over low obstacles, squeeze rise), and a Cinemachine camera with " +
+             "a Deoccluder resolves what's still in the way, smoothly. Off = our own collision (instant snap in, " +
+             "eased out). Switchable in Play mode.")]
+    public bool useCinemachine = true;
+
+    [Tooltip("Cinemachine: how the camera gets around what the climb didn't clear. Pull Camera Forward (default) " +
+             "moves in toward the dog, smoothly; Preserve Camera Height / Distance slide around the obstacle, but in " +
+             "tight corners they swing the camera wildly (tested).")]
+    public CinemachineDeoccluder.ObstacleAvoidance.ResolutionStrategy cmStrategy =
+        CinemachineDeoccluder.ObstacleAvoidance.ResolutionStrategy.PullCameraForward;
+
+    [Tooltip("Cinemachine: an obstacle has to block the view at least this long (s) before the camera reacts " +
+             "(ignores corners flashing past).")]
+    public float cmMinimumOcclusionTime = 0.1f;
+
+    [Tooltip("Cinemachine: seconds the camera holds its closest position in cluttered places (less back and forth).")]
+    public float cmSmoothingTime = 0.4f;
+
+    [Tooltip("Cinemachine: how fast (s) the camera returns to its normal distance after an obstacle clears.")]
+    public float cmDamping = 0.6f;
+
+    [Tooltip("Cinemachine: how fast (s) the camera moves to get around an obstacle (0 = instantly; higher = " +
+             "smoother but it can briefly see through the obstacle).")]
+    public float cmDampingWhenOccluded = 0.05f;
+
+    [Tooltip("Seconds the camera waits after an obstacle clears before moving back out. Stops it pumping in and out " +
+             "while it sweeps past edges in tight corners.")]
+    public float collisionRecoveryDelay = 0.3f;
+
+    [Tooltip("Climb over low obstacles: when something low (a wreck, a low wall, sandbags) blocks the camera, it tilts " +
+             "up just enough to look over it instead of diving in close to the dog. Tall walls still pull it in.")]
+    public bool climbOverObstacles = true;
+
+    [Tooltip("Climb over low obstacles: highest pitch (degrees) it may tilt up to.")]
+    public float climbMaxPitch = 65f;
+
+    [Tooltip("Climb over low obstacles: meters the point the camera orbits rises per degree of pitch above 10 while " +
+             "climbing (0.012 = ~0.5 m at 50 deg), so it can see over obstacles taller than the dog that are right next to it.")]
+    public float climbLiftPerDegree = 0.012f;
+
+    [Tooltip("Climb over low obstacles: the camera has to fit at least this far (m) from the dog at the new angle.")]
+    public float climbMinDistance = 1.1f;
+
+    [Tooltip("Climb over low obstacles: how fast it tilts up (higher = quicker; too slow and the camera gets pushed " +
+             "in close to the dog for a moment before it has climbed).")]
+    public float climbSharpness = 20f;
+
+    [Tooltip("Climb over low obstacles: seconds it keeps the climbed angle after the obstacle clears, then settles slowly.")]
+    public float climbReleaseDelay = 0.5f;
+
+    [Tooltip("Camera near clip plane (m), set on start. The default 0.3 is wider than the collision sphere, so close " +
+             "to a wall the screen corners cut into it and show the inside of the geometry. 0 = leave the camera's own.")]
+    public float nearClipPlane = 0.05f;
+
+    [Tooltip("Squeeze rise never tilts the camera further down than this (degrees); a pitch you set higher yourself stays.")]
+    public float squeezeMaxPitch = 55f;
+
     [Tooltip("Squeeze rise: when a wall pushes the camera close to the dog, it rises and looks down over the dog " +
              "instead of ending up beside its head (like most third-person games).")]
     public bool raiseWhenSqueezed = true;
@@ -119,15 +178,22 @@ public class ThirdPersonCamera : MonoBehaviour
     [Tooltip("Squeeze rise: how fast it rises and settles (higher = quicker).")]
     public float squeezeSharpness = 6f;
 
+    [Tooltip("Squeeze rise: only while the dog moves slower than this (m/s). Running or walking past walls and " +
+             "corners just pulls the camera in; the rise is for standing close to a wall and looking around.")]
+    public float squeezeMaxDogSpeed = 0.8f;
+
+    [Tooltip("Squeeze rise: seconds the camera has to stay squeezed before it starts rising (ignores brief squeezes).")]
+    public float squeezeDelay = 0.3f;
+
     [Tooltip("Fade the dog with a dither when the camera gets too close to it, so the view never shows the inside " +
              "of its head. Needs Dither Shader (Assets/Shaders/DitherFade.shader).")]
     public bool fadeTargetWhenClose = true;
 
     [Tooltip("Dog fade: starts dithering out at this camera distance (m).")]
-    public float fadeStartDistance = 0.95f;
+    public float fadeStartDistance = 0.75f;
 
     [Tooltip("Dog fade: fully hidden at this camera distance (m) or closer (its shadow stays).")]
-    public float fadeHiddenDistance = 0.5f;
+    public float fadeHiddenDistance = 0.4f;
 
     [Tooltip("Dog fade: the dither shader. Assign it so builds include it.")]
     public Shader ditherShader;
@@ -250,6 +316,11 @@ public class ThirdPersonCamera : MonoBehaviour
     private float _zoomDistance;     // smoothed zoom distance (no collision)
     private float _actualDistance;   // distance after collision
     private float _squeeze;          // 0..1 smoothed squeeze rise
+    private float _squeezedTime;     // seconds the camera has been squeezed (for squeezeDelay)
+    private float _climb;            // degrees of pitch added to look over a low obstacle (smoothed)
+    private float _climbHold;        // seconds the climb target has been lower than the current climb
+    private float _lastBlockedTime = -10f;
+    private float _offsetScale = 1f; // 0..1 of the shoulder/rise offset that fits (walls beside the dog shrink it)
     private readonly System.Collections.Generic.List<Renderer> _fadeRenderers = new System.Collections.Generic.List<Renderer>();
     private readonly System.Collections.Generic.List<Material[]> _fadeOriginals = new System.Collections.Generic.List<Material[]>();
     private readonly System.Collections.Generic.Dictionary<Material, Material> _ditherCopies =
@@ -287,6 +358,8 @@ public class ThirdPersonCamera : MonoBehaviour
     private void Awake()
     {
         _cam = GetComponent<Camera>();
+        if (_cam != null && nearClipPlane > 0f)
+            _cam.nearClipPlane = nearClipPlane;
         if (_cam != null)
             _baseFov = _cam.fieldOfView;
     }
@@ -344,34 +417,100 @@ public class ThirdPersonCamera : MonoBehaviour
                        - idleZoomIn * _idleBlend;
         wanted = Mathf.Max(wanted, minCollisionDistance + 0.1f);
 
+        // Climb over low obstacles: if the camera doesn't fit at this angle, or the dog is hidden from there, try
+        // tilting up (with the orbit point rising) and take the angle that gives the most room and a clear view.
+        float climbTarget = 0f;
+        if (climbOverObstacles && enableCollision)
+        {
+            float need = Mathf.Min(wanted, climbMinDistance);
+            float baseScore = ClimbScore(pitch, 0f, wanted, need, out bool baseGood);
+            if (!baseGood)
+            {
+                float best = baseScore;
+                for (float add = 8f; pitch + add <= climbMaxPitch + 0.01f; add += 8f)
+                {
+                    float score = ClimbScore(pitch + add, ClimbLift(pitch + add), wanted, need, out bool good) - add * 0.004f;
+                    if (score > best + 0.05f)
+                    {
+                        best = score;
+                        climbTarget = add;
+                    }
+                    if (good)
+                        break; // smallest tilt that works fully
+                }
+            }
+        }
+        if (climbTarget >= _climb)
+        {
+            _climbHold = 0f;
+            _climb = Mathf.Lerp(_climb, climbTarget, SharpnessToT(climbSharpness, dt));
+        }
+        else
+        {
+            _climbHold += dt;
+            if (_climbHold > climbReleaseDelay)
+                _climb = Mathf.Lerp(_climb, climbTarget, SharpnessToT(2f, dt));
+        }
+        pitch += _climb;
+        float climbLift = ClimbLift(pitch) * Mathf.Clamp01(_climb / 8f); // eases in with the first degrees of climb
+
         // Squeeze rise: measured at the normal angle (not the raised one, or rising would clear the wall and
         // drop the camera again, back and forth).
         float squeezeTarget = 0f;
         if (raiseWhenSqueezed && enableCollision)
         {
             Quaternion baseOrbit = Quaternion.Euler(pitch, _currentYaw, 0f);
-            Vector3 baseOrigin = _pivot + baseOrbit * Vector3.right * shoulderOffset;
-            float free = GetCollisionDistance(baseOrigin, baseOrbit * Vector3.back, wanted);
+            Vector3 baseOrigin = _pivot + baseOrbit * Vector3.right * (shoulderOffset * _offsetScale);
+            float free = GetCollisionDistance(baseOrigin + Vector3.up * climbLift, baseOrbit * Vector3.back, wanted);
             if (free < wanted - 0.05f)
                 squeezeTarget = 1f - Mathf.InverseLerp(squeezeFullDistance, Mathf.Max(squeezeFullDistance + 0.01f, squeezeStartDistance), free);
         }
+        // Only for a (nearly) still dog, and not for brief squeezes (passing a corner).
+        bool slow = _targetSpeed < squeezeMaxDogSpeed;
+        _squeezedTime = squeezeTarget > 0f && slow ? _squeezedTime + dt : 0f;
+        if (!slow || _squeezedTime < squeezeDelay)
+            squeezeTarget = 0f;
         _squeeze = Mathf.Lerp(_squeeze, squeezeTarget, SharpnessToT(squeezeSharpness, dt));
         float eased = _squeeze * _squeeze * (3f - 2f * _squeeze);
-        pitch = Mathf.Min(pitch + squeezePitch * eased, 85f);
+        pitch = Mathf.Max(pitch, Mathf.Min(pitch + squeezePitch * eased, squeezeMaxPitch));
 
         Quaternion orbit = Quaternion.Euler(pitch, _currentYaw, 0f);         // where the camera sits
         Quaternion rotation = Quaternion.Euler(pitch, _currentYaw, _bank);   // how it's tilted
-        Vector3 origin = _pivot + Vector3.up * (squeezeHeight * eased) + orbit * Vector3.right * shoulderOffset;
+
+        // The shoulder offset and the squeeze rise move the cast's start away from the pivot. Next to a wall that
+        // start would be inside or touching the wall, the cast would miss it and the camera would end up in it:
+        // shrink the offset to what fits (instantly), let it grow back slowly.
+        Vector3 offset = Vector3.up * (squeezeHeight * eased + climbLift) + orbit * Vector3.right * shoulderOffset;
+        float fits = 1f;
+        if (enableCollision && offset.sqrMagnitude > 0.0001f)
+        {
+            float len = offset.magnitude;
+            // Keep a margin, so the cast backward doesn't start scraping the wall it just avoided.
+            fits = Mathf.Clamp01((GetClearance(_pivot, offset / len, len + 0.25f) - 0.25f) / len);
+        }
+        _offsetScale = fits < _offsetScale ? fits : Mathf.MoveTowards(_offsetScale, fits, 2f * dt);
+        Vector3 origin = _pivot + offset * _offsetScale;
         Vector3 back = orbit * Vector3.back;
+
+        // Cinemachine: our climb / squeeze rise chose the angle; its Deoccluder resolves what's still in the way.
+        if (useCinemachine && SetUpCinemachine())
+        {
+            DriveCinemachine(origin, back * wanted, rotation);
+            return;
+        }
+        if (_brain != null && _brain.enabled)
+            _brain.enabled = false; // switched back to our own collision
 
         float allowed = enableCollision
             ? GetCollisionDistance(origin, back, wanted)
             : wanted;
 
-        // Snap in instantly (never clip), ease back out (no popping).
+        // Snap in instantly (never clip), ease back out (no popping) after a short wait.
+        if (allowed < wanted - 0.05f)
+            _lastBlockedTime = Time.time;
         if (allowed < _actualDistance)
             _actualDistance = allowed;
-        else
+        else if (Time.time - _lastBlockedTime >= collisionRecoveryDelay)
             _actualDistance = Mathf.MoveTowards(_actualDistance, allowed, collisionRecoverySpeed * dt);
 
         transform.SetPositionAndRotation(origin + back * _actualDistance, rotation);
@@ -436,7 +575,19 @@ public class ThirdPersonCamera : MonoBehaviour
     private float TargetYaw => target.eulerAngles.y + TargetYawOffset;
 
     /// <summary>Colliders under this object don't push the camera in (e.g. a body the dog drags).</summary>
-    public Transform IgnoreCollisionsWith { get; set; }
+    public Transform IgnoreCollisionsWith
+    {
+        get => _ignoreCollisionsWith;
+        set
+        {
+            if (_ignoreCollisionsWith == value)
+                return;
+            RetagIgnored(_ignoreCollisionsWith, false);
+            _ignoreCollisionsWith = value;
+            RetagIgnored(_ignoreCollisionsWith, true);
+        }
+    }
+    private Transform _ignoreCollisionsWith;
 
     /// <summary>Extra height added to the pivot (e.g. negative while the dog crouches). Set it smoothly.</summary>
     public float PivotHeightOffset { get; set; }
@@ -490,6 +641,9 @@ public class ThirdPersonCamera : MonoBehaviour
         _idleBlend = 0f;
         _lastCurrentYaw = _currentYaw;
         _bank = 0f;
+
+        if (_cmCamera != null)
+            _cmCamera.PreviousStateIsValid = false; // jump, don't damp
     }
 
     // ============================================================
@@ -686,7 +840,58 @@ public class ThirdPersonCamera : MonoBehaviour
     // ============================================================
     // COLLISION
     // ============================================================
+    /// <summary>How far the orbit point rises when the camera climbs to this pitch.</summary>
+    private float ClimbLift(float pitch) => climbLiftPerDegree * Mathf.Max(0f, pitch - 10f);
+
+    /// <summary>Rates a camera angle: how far back it fits (up to need) plus 1 if the dog's body is in view from
+    /// there. good = fits fully and sees the dog.</summary>
+    private float ClimbScore(float pitch, float lift, float maxDist, float need, out bool good)
+    {
+        float free = FreeAtPitch(pitch, lift, maxDist, out Vector3 camPos);
+        bool visible = CanSeeTarget(camPos);
+        good = free >= need && visible;
+        return Mathf.Min(free, need) + (visible ? 1f : 0f);
+    }
+
+    /// <summary>True if nothing (but the dog itself and what it drags) is between this point and the dog's chest.</summary>
+    private bool CanSeeTarget(Vector3 from)
+    {
+        Vector3 chest = target.position + Vector3.up * 0.45f;
+        Vector3 to = chest - from;
+        int count = Physics.RaycastNonAlloc(from, to.normalized, _hits, to.magnitude, collisionMask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            Transform t = _hits[i].transform;
+            if (t == target || t.IsChildOf(target))
+                continue;
+            if (IgnoreCollisionsWith != null && t.IsChildOf(IgnoreCollisionsWith))
+                continue;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>How far back the camera fits at this pitch (current yaw and shoulder offset).</summary>
+    private float FreeAtPitch(float pitch, float lift, float maxDist) => FreeAtPitch(pitch, lift, maxDist, out _);
+
+    private float FreeAtPitch(float pitch, float lift, float maxDist, out Vector3 camPos)
+    {
+        Quaternion orbit = Quaternion.Euler(pitch, _currentYaw, 0f);
+        if (lift > 0f)
+            lift = Mathf.Max(0f, Mathf.Min(lift, GetClearance(_pivot, Vector3.up, lift + 0.05f) - 0.05f)); // low ceilings
+        Vector3 origin = _pivot + Vector3.up * lift + orbit * Vector3.right * (shoulderOffset * _offsetScale);
+        float free = Mathf.Max(GetClearance(origin, orbit * Vector3.back, maxDist), minCollisionDistance);
+        camPos = origin + orbit * Vector3.back * free;
+        return free;
+    }
+
     private float GetCollisionDistance(Vector3 origin, Vector3 direction, float maxDist)
+    {
+        return Mathf.Max(GetClearance(origin, direction, maxDist), minCollisionDistance);
+    }
+
+    /// <summary>How far the collision sphere can travel from origin along direction (max maxDist), ignoring the dog.</summary>
+    private float GetClearance(Vector3 origin, Vector3 direction, float maxDist)
     {
         int count = Physics.SphereCastNonAlloc(
             origin,
@@ -713,7 +918,7 @@ public class ThirdPersonCamera : MonoBehaviour
                 closest = hit.distance;
         }
 
-        return Mathf.Max(closest, minCollisionDistance);
+        return closest;
     }
 
     // ============================================================
@@ -777,8 +982,118 @@ public class ThirdPersonCamera : MonoBehaviour
         _fadeOriginals.Clear();
     }
 
+    // ============================================================
+    // CINEMACHINE (prototype)
+    // ============================================================
+    private CinemachineBrain _brain;
+    private CinemachineCamera _cmCamera;
+    private CinemachineDeoccluder _deoccluder;
+    private Transform _cmLookTarget;
+    private const string IgnoreTagName = "Player";
+    private readonly System.Collections.Generic.List<GameObject> _retagged = new System.Collections.Generic.List<GameObject>();
+    private readonly System.Collections.Generic.List<string> _retaggedOld = new System.Collections.Generic.List<string>();
+
+    /// <summary>Creates the brain on this camera and a Cinemachine camera with a Deoccluder (first use only).</summary>
+    private bool SetUpCinemachine()
+    {
+        if (_cmCamera == null)
+        {
+            _brain = GetComponent<CinemachineBrain>();
+            if (_brain == null)
+                _brain = gameObject.AddComponent<CinemachineBrain>();
+            _brain.UpdateMethod = CinemachineBrain.UpdateMethods.ManualUpdate; // we call it right after our pose
+            _brain.BlendUpdateMethod = CinemachineBrain.BrainUpdateMethods.LateUpdate;
+            _brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
+
+            _cmLookTarget = new GameObject("CM Look Target (runtime)").transform;
+            var go = new GameObject("CM Dog Camera (runtime)");
+            _cmCamera = go.AddComponent<CinemachineCamera>();
+            _cmCamera.LookAt = _cmLookTarget;
+            _cmCamera.Lens = LensSettings.FromCamera(_cam);
+            _deoccluder = go.AddComponent<CinemachineDeoccluder>();
+            _deoccluder.CollideAgainst = collisionMask;
+            _deoccluder.IgnoreTag = IgnoreTagName;
+            _deoccluder.MinimumDistanceFromTarget = 0.2f;
+            TagTarget();
+        }
+        if (!_brain.enabled)
+        {
+            _brain.enabled = true;
+            _cmCamera.PreviousStateIsValid = false;
+        }
+
+        var avoid = _deoccluder.AvoidObstacles;
+        avoid.Enabled = enableCollision;
+        avoid.CameraRadius = collisionRadius;
+        avoid.Strategy = cmStrategy;
+        avoid.MinimumOcclusionTime = cmMinimumOcclusionTime;
+        avoid.SmoothingTime = cmSmoothingTime;
+        avoid.Damping = cmDamping;
+        avoid.DampingWhenOccluded = cmDampingWhenOccluded;
+        avoid.MaximumEffort = 4;
+        avoid.DistanceLimit = 0f;
+        _deoccluder.AvoidObstacles = avoid;
+        return true;
+    }
+
+    /// <summary>Hands this frame's wanted pose (no collision) to the Cinemachine camera and lets it resolve obstacles.</summary>
+    private void DriveCinemachine(Vector3 origin, Vector3 toCamera, Quaternion rotation)
+    {
+        _cmLookTarget.position = origin;
+        _cmCamera.transform.SetPositionAndRotation(origin + toCamera, rotation);
+        var lens = _cmCamera.Lens;
+        lens.FieldOfView = _baseFov - idleFovZoom * _idleBlend;
+        lens.NearClipPlane = _cam != null ? _cam.nearClipPlane : lens.NearClipPlane;
+        _cmCamera.Lens = lens;
+
+        _brain.ManualUpdate();
+
+        _actualDistance = Vector3.Distance(transform.position, origin);
+        UpdateTargetFade();
+    }
+
+    /// <summary>Tags the dog's colliders so the Deoccluder ignores them.</summary>
+    private void TagTarget()
+    {
+        foreach (Collider c in target.GetComponentsInChildren<Collider>(true))
+            if (c.CompareTag("Untagged"))
+                c.tag = IgnoreTagName;
+    }
+
+    /// <summary>The dragged body (IgnoreCollisionsWith) gets the ignore tag while dragged, its own tags after.</summary>
+    private void RetagIgnored(Transform root, bool ignore)
+    {
+        if (root == null)
+            return;
+        if (ignore)
+        {
+            foreach (Collider c in root.GetComponentsInChildren<Collider>(true))
+            {
+                _retagged.Add(c.gameObject);
+                _retaggedOld.Add(c.tag);
+                c.tag = IgnoreTagName;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < _retagged.Count; i++)
+                if (_retagged[i] != null)
+                    _retagged[i].tag = _retaggedOld[i];
+            _retagged.Clear();
+            _retaggedOld.Clear();
+        }
+    }
+
+    private void OnEnable()
+    {
+        if (_cmCamera != null)
+            _cmCamera.PreviousStateIsValid = false; // e.g. back from a hiding view: no damping from the old pose
+    }
+
     private void OnDisable()
     {
+        if (_brain != null)
+            _brain.enabled = false; // hiding and others move the camera themselves while this script is off
         if (_faded)
             RestoreTargetMaterials();
     }
