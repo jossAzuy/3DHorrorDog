@@ -53,7 +53,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 ## Scripts layout (`Assets/Scripts/`)
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
 - `Dog/Abilities`: DogBark, DogSmell, DogListen, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
-- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator, EnemySleepVisual. `UI`: ThreatFeedback.
+- `Camera`: ThirdPersonCamera, CharcoalDrawing. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator, EnemySleepVisual. `UI`: ThreatFeedback.
   `Audio`: Footsteps, GameAudio (mixer routing/volumes).
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Level` (mission flow): MissionDirector, Checkpoint, SafeZone, OneWayGate, DogDeath. `Hazards`: ShellingZone,
@@ -167,6 +167,26 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   the shadow stays), restored when the camera backs off. `ditherShader` must be assigned (done on CombatZone_Extended's
   Main Camera) so builds include it. `TargetFade` 0..1.
 - Dynamic effects (each toggleable): idle framing (after 1 s still: closer, narrower FOV, look toward where the dog looks, lower), recenter arc (rises and pulls back mid-swing), pan bank (slight roll when turning).
+
+### CharcoalDrawing.cs + Shaders/CharcoalDrawing.shader  (look prototype, on the Main Camera in CombatZone_Extended_Greybox)
+- Full-screen "charcoal drawing" look (war-torn world): warm paper, smudged rubbed charcoal in the darks, three
+  layers of broken hatching strokes that appear as the tone darkens, paper-tooth grain (mostly in mid tones), wobbly
+  broken outlines from depth/normal edges (none in the sky), far things fade into the paper, smudged dark border,
+  line "boil" (redrawn `boilFps` 6 times/s). **F6** toggles it in Play mode (`toggleKey`), `strength` blends it.
+- No renderer asset changes: the component enqueues its own render-graph pass from
+  `RenderPipelineManager.beginCameraRendering` (AfterRenderingPostProcessing, needs depth + normals), blits the camera
+  color through the material into a new texture and makes that the camera color. The pass sets `_CharcoalSize`
+  (target size): `_ScreenParams` was wrong inside it (sizes came out ~2x). `shader` must stay assigned (builds).
+- The image is **linear** in the pass: tone and accents convert to display values (pow 1/2.2) first. **Local
+  contrast** (`localContrast` 1.2, 8 samples at `localContrastRadius` 45 px) separates surfaces of similar
+  brightness; without it the greybox turned into one even mid-grey hatch.
+- **Color accents**: strongly saturated colors keep their hue (`accentThreshold` 0.35 display saturation, lifted to
+  `accentBrightness` 0.6 so dark ones read): the red soldier stays red at dusk (screen value ~0.2, sat ~0.55),
+  sunlit orange walls (sat ~0.38) and the sky stay charcoal. Gameplay cues that are white/grey (the sleeper's "z z")
+  are drawn over like everything else.
+- `debugView` (Depth / Outlines / Tone / Normals / SceneColor / ColorAccents) shows one ingredient at a time.
+- Tuned 2026-12-18 by screenshots in CombatZone_Extended (spawn street, barricade with the sleeping sentry); not
+  played by the user yet. Sizes are in pixels at 1080p and scale with the screen height.
 
 ### DogSlopeAlignment.cs  (working)
 - Goal: tilt the visible dog (`base_joint`) to match slopes while the CharacterController stays upright; lower it so paws touch the slope.
