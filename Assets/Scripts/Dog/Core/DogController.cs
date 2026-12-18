@@ -167,6 +167,22 @@ public class DogController : MonoBehaviour
     [Tooltip("Seconds in the air (without jumping) before the falling pose starts. Small drops like curbs stay below it.")]
     public float fallAnimationDelay = 0.15f;
 
+    [Tooltip("No new jump until the landing of the jump/fall animation has played (the dog recovers on its paws first). " +
+             "Off = it can jump again the moment it touches the ground.")]
+    public bool waitForLandingAnimation = true;
+
+    [Tooltip("The landing ends when the animator blends out of the jump clip back to walking/running. A new jump waits " +
+             "until this much of that blend is done (0 = jump as soon as the blend starts, 1 = wait for all of it). " +
+             "Matters most for running jumps: their clip blends out right after touchdown.")]
+    [Range(0f, 1f)] public float landingBlendOutPortion = 0.6f;
+
+    [Tooltip("Longest wait (s) after touching the ground before a jump is allowed again, whatever the animation does.")]
+    public float landingRecoveryMaxTime = 0.5f;
+
+    [Tooltip("Jump buffer: a jump pressed up to this many seconds before the dog can jump again (during the landing, " +
+             "or just before touching the ground) happens as soon as it can, so the press isn't lost. 0 = ignored.")]
+    public float jumpBufferTime = 0.3f;
+
     [Tooltip("Falling uses the walking jump clip held at this second (legs tucked), then plays its landing on touchdown. " +
              "The pack's own Falling/Landing clips aren't used: they expect vertical root motion and float/sink here.")]
     public float fallPoseTime = 0.62f;
@@ -175,6 +191,11 @@ public class DogController : MonoBehaviour
 
     [Tooltip("Extra distance below the capsule that still counts as ground.")]
     public float groundCheckDistance = 0.15f;
+
+    [Tooltip("Coming down from the air (jump or fall), the dog lands only when the capsule really touches the ground. " +
+             "The ground check above reaches ~0.25 m below the dog (it keeps it glued to stairs and slopes while " +
+             "walking); used for landings too, the landing started that high and the body slid down into it.")]
+    public bool landOnContact = true;
 
     [Tooltip("Speed at which the dog slides down slopes steeper than the controller's Slope Limit.")]
     public float slideSpeed = 6f;
@@ -322,6 +343,9 @@ public class DogController : MonoBehaviour
     /// </summary>
     public Vector3 ScriptedMoveInput { get; set; }
 
+    /// <summary>Run as if the run key was held (tests, cutscenes).</summary>
+    public bool ScriptedRun { get; set; }
+
     /// <summary>The direction the dog travels when it moves: its forward, or its back when walking backward.</summary>
     public Vector3 TravelForward => ExternalReverseFacing ? -transform.forward : transform.forward;
 
@@ -352,6 +376,9 @@ public class DogController : MonoBehaviour
     private float _airTime;           // seconds since the dog left the ground
     private bool _hasGroundedParam, _hasJumpSpeedParam;
     private bool _jumpRequested;
+    private float _lastLandTime = -999f;
+    private float _jumpBufferedUntil = -999f;
+    private int[] _jumpStateHashes;
 
     private Vector3 _faceDirection; // where the dog should face this frame, even if it isn't moving
     private bool _forwardWasHeld;   // W held last frame (recenter only starts on a fresh press)
@@ -454,6 +481,8 @@ public class DogController : MonoBehaviour
 
         UpdateGrounding();
 
+        if (ScriptedRun)
+            _isRunning = true;
         Vector3 wishDir = _isDead ? Vector3.zero
             : ScriptedMoveInput.sqrMagnitude > 0.0001f ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(ScriptedMoveInput, Vector3.up), 1f)
             : ReadMoveDirection();
@@ -618,12 +647,17 @@ public class DogController : MonoBehaviour
 
         _onSteepSlope = hitGround && Vector3.Angle(_groundNormal, Vector3.up) > controller.slopeLimit;
         _isGrounded = (hitGround || controller.isGrounded) && !_onSteepSlope;
+        if (landOnContact && !_wasGrounded && _verticalVelocity < 0f)
+            _isGrounded = controller.isGrounded && !_onSteepSlope;
 
         if (_isGrounded)
             _lastGroundedTime = Time.time;
 
         if (_isGrounded && !_wasGrounded)
+        {
+            _lastLandTime = Time.time;
             OnLand?.Invoke();
+        }
     }
 
     /// <summary>
@@ -807,10 +841,19 @@ public class DogController : MonoBehaviour
         bool wantsJump = Input.GetKeyDown(jumpKey) || _jumpRequested;
         _jumpRequested = false;
 
+        // Let the landing play out before the next jump; a press during it is kept and used when it ends.
+        if (wantsJump)
+            _jumpBufferedUntil = Time.time + jumpBufferTime;
+        if (IsRecoveringFromLanding())
+            wantsJump = false;
+        else if (Time.time <= _jumpBufferedUntil)
+            wantsJump = true;
+
         if (canJump && !ExternalBlockJump && !ModifierBlocks(true) && wantsJump)
         {
             _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             _lastGroundedTime = -999f; // consume coyote time
+            _jumpBufferedUntil = -999f;
 
             if (animator != null && !(syncJumpAnimation && PlaySyncedJump()))
                 animator.SetTrigger(JumpHash);
@@ -858,6 +901,55 @@ public class DogController : MonoBehaviour
         _jumpStartTime = Time.time;
         _fallAnimActive = false;
         return true;
+    }
+
+    /// <summary>
+    /// True while the dog is on the ground but the jump/fall animation is still playing its landing (the animator is
+    /// in, or blending into, one of the Jump states), up to landingRecoveryMaxTime after touchdown.
+    /// </summary>
+    private bool IsRecoveringFromLanding()
+    {
+        if (!waitForLandingAnimation || animator == null || !_isGrounded)
+            return false;
+        if (Time.time - _lastLandTime > landingRecoveryMaxTime)
+            return false;
+
+        if (!animator.IsInTransition(0))
+            return IsJumpState(animator.GetCurrentAnimatorStateInfo(0).fullPathHash);
+
+        if (IsJumpState(animator.GetNextAnimatorStateInfo(0).fullPathHash))
+            return true; // blending into a jump clip (e.g. skipping to the touchdown)
+        // Blending out of the jump clip: the landing is over once enough of the blend is done.
+        return IsJumpState(animator.GetCurrentAnimatorStateInfo(0).fullPathHash)
+               && animator.GetAnimatorTransitionInfo(0).normalizedTime < landingBlendOutPortion;
+    }
+
+    /// <summary>True while the animator plays (or blends into or out of) a jump / fall / landing clip.</summary>
+    public bool InJumpAnimation
+    {
+        get
+        {
+            if (animator == null || !animator.isActiveAndEnabled)
+                return false;
+            if (IsJumpState(animator.GetCurrentAnimatorStateInfo(0).fullPathHash))
+                return true;
+            return animator.IsInTransition(0) && IsJumpState(animator.GetNextAnimatorStateInfo(0).fullPathHash);
+        }
+    }
+
+    private bool IsJumpState(int fullPathHash)
+    {
+        if (_jumpStateHashes == null)
+        {
+            string layer = animator.GetLayerName(0);
+            _jumpStateHashes = new[]
+            {
+                Animator.StringToHash(layer + ".Jump.Standing_Jump"),
+                Animator.StringToHash(layer + ".Jump.Walking_Jump"),
+                Animator.StringToHash(layer + ".Jump.Running_Jump"),
+            };
+        }
+        return System.Array.IndexOf(_jumpStateHashes, fullPathHash) >= 0;
     }
 
     /// <summary>Clip seconds of the jump state if it's playing (or being blended in), else -1.</summary>

@@ -581,7 +581,8 @@ public class Stalker : MonoBehaviour
 
     private void OnDogLanded()
     {
-        if (!useNoiseMeter || !IsAsleep || target == null || DogHidden || DogEscaping)
+        // Still subscribed while switched off (e.g. a sleeper in an area that isn't active yet): ignore.
+        if (!isActiveAndEnabled || !useNoiseMeter || !IsAsleep || target == null || DogHidden || DogEscaping)
             return;
         AddDisturbance(landingNoise * Proximity(FlatDistance(transform.position, target.transform.position)));
     }
