@@ -22597,6 +22597,9 @@ MonoBehaviour:
   tiltSharpness: 10
   snapToGround: 1
   maxSnapDown: 0.2
+  keepPawsAboveGround: 1
+  pawClearance: 0.01
+  pawLiftReleaseSpeed: 3
   showDebugInfo: 0
   forceTestPitch: 0
   testPitch: 20
@@ -22650,6 +22653,10 @@ MonoBehaviour:
   keyboardTurnSpeed: 90
   recenterCameraOnStart: 1
   recenterAngle: 0
+  slideAlongWalls: 1
+  wallSlideMaxAngle: 70
+  wallSlideDistance: 0.5
+  wallSlideSpeedLoss: 0.5
   turnAwayWhenBlocked: 1
   bodyProbes: 1
   snoutProbeRadius: 0.09
@@ -22671,11 +22678,16 @@ MonoBehaviour:
   standingJumpAirborne: {x: 0.38, y: 1.05}
   movingJumpAirborne: {x: 0.42, y: 0.9}
   fallAnimationDelay: 0.15
+  waitForLandingAnimation: 1
+  landingBlendOutPortion: 0.6
+  landingRecoveryMaxTime: 0.5
+  jumpBufferTime: 0.3
   fallPoseTime: 0.62
   groundMask:
     serializedVersion: 2
     m_Bits: 4294967295
   groundCheckDistance: 0.15
+  landOnContact: 1
   slideSpeed: 6
   canPush: 1
   pushStrength: 5
@@ -25981,6 +25993,7 @@ GameObject:
   - component: {fileID: 361581286}
   - component: {fileID: 361581285}
   - component: {fileID: 361581284}
+  - component: {fileID: 361581290}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -26208,6 +26221,50 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &361581290
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 361581283}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ac2e66b3cedb88f41a2c976374be88ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CharcoalDrawing
+  shader: {fileID: 4800000, guid: b4d004c91096cf1408282ec2cdc17286, type: 3}
+  effectEnabled: 1
+  toggleKey: 287
+  strength: 1
+  paperColor: {r: 0.86, g: 0.83, b: 0.76, a: 1}
+  charcoalColor: {r: 0.07, g: 0.065, b: 0.06, a: 1}
+  paperTexture: 0.4
+  exposure: 1.1
+  contrast: 1.7
+  localContrast: 1.2
+  localContrastRadius: 45
+  rubbedTone: 0.8
+  smudge: 2.5
+  strokeSpacing: 12
+  strokeWidth: 0.5
+  strokeBreakup: 0.5
+  grainStrength: 0.4
+  grainScale: 2
+  edgeStrength: 0.9
+  edgeThickness: 2
+  depthEdgeSensitivity: 0.08
+  normalEdgeSensitivity: 0.35
+  wobble: 2
+  boilFps: 6
+  vignette: 0.55
+  distanceFade: 0.5
+  fadeDistance: {x: 25, y: 70}
+  accentAmount: 0.85
+  accentThreshold: 0.35
+  accentBrightness: 0.6
+  debugView: 0
+  passEvent: 600
 --- !u!1 &362759165
 GameObject:
   m_ObjectHideFlags: 0
