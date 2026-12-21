@@ -143,6 +143,35 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   0.3 m, dog fully faded; after, no jumps, >= 0.83 m, no fade. Known: some angles show the dog partly behind an
   obstacle edge; stopping at the tightest angle can still pull the camera in. Tall walls still use the squeeze rise.
   New camera fields keep their old in-memory value in an open scene: set them on the camera when changing defaults.
+  **Only over low obstacles** (`climbOnlyOverLowObstacles`, on; fix 2026-12-20): turning into a hallway left the
+  camera diagonal behind the dog, the cast toward it hit the side wall and the climb tilted it to 60 deg pitch (a
+  steeper angle "fits" because the cast travels less sideways), and it stayed there down the hallway. Now the climb
+  only starts if something blocking the camera (the cast back, or the line of sight to the chest) is lower than the
+  highest the camera could rise (orbit point + climb lift + `climbMinDistance` at `climbMaxPitch`, ~2.4 m): the
+  blocker must not fill that height just behind where it was hit. Tall walls pull the camera in (Cinemachine) and
+  the squeeze rise still works for a still dog. Measured (dog turning into a hallway, 3 m walls): 1.4 m wide climb
+  48 -> 0-7 deg, pitch avg 30-46 -> 12-13; with doorways 48 -> 0; 2 m wide 3 -> 0. Low corner (1.4 + 1.1 m) sweeps
+  unchanged (climb 48, >= 1.1 m); tall 3 m corner climbs ~16 instead of 48 (squeeze rise to 55 deg, 0.5 m).
+  **Shoulder offset near openings** (fix 2026-12-20): running into a short narrow opening (e.g. 1.3 m beside a
+  pillar) the shoulder offset snapped to 0 the frame the opening's side came within the 0.25 m margin: a sideways
+  jerk of 0.12-0.25 m. Now only the part that would put the offset point inside the wall goes at once; the margin
+  part shrinks at `offsetShrinkSpeed` (3/s, margin `offsetWallMargin` 0.25), and walls `offsetLookAhead` (0.3 s)
+  ahead along the dog's movement start it early. Measured (running in, 1.3 m opening): 0.12-0.25 -> 0.03-0.11 m per
+  frame; walking any opening <= 0.18; corner sweeps unchanged. Known: a 0.9 m opening entered off-center while
+  running still pulls the camera in (0.5-0.8 m, jumps up to 0.7 m): the collision sphere doesn't fit behind the dog.
+  **Hold the offset while blocked** (`holdOffsetWhileBlocked`, on; 2026-12-20): running out of a very short narrow
+  gap (the user's test: 0.52 m between two 2.1-3 m pillars, 0.35-0.6 m deep, at the spawn of CombatZone_Extended)
+  the offset grew back as soon as the pivot was clear, while the camera was still in the gap: the cast hit a pillar,
+  the pillars counted as "low" (below the ~2.4 m the climb can reach) and the climb tilted the camera to 40-55 deg
+  within a few frames (jumps 0.76 m). Now the offset only grows while that doesn't shorten the cast back. Measured
+  (3 runs + 1 walk each): off = climb 28-43 in 2 of 3 runs; on = pitch 12, climb 0, <= 0.06 m/frame.
+  **Ignore brief blocks** (`ignoreBriefBlocks`, on; 2026-12-20, the user asked the camera to "ignore" such spots):
+  while the dog moves faster than `briefBlockMinSpeed` (0.8 m/s), a block of the normal angle has to last
+  `briefBlockTime` (0.6 s) before the climb starts, and the Deoccluder's Minimum Occlusion Time is raised to it
+  (set every frame). A still dog reacts as before. Trade-off: the camera may pass through a thin obstacle for a
+  moment. Measured in the user's pillar gap, running from 5 camera angles x (no steering / mouse swaying): off =
+  7/15 runs tilted > 20 deg (climb up to 48, jumps 1.07 m); on = 1/15 (climb 11), jumps <= 0.23 m, camera inside a
+  pillar 4% of frames (off 0.4%).
 - **Cinemachine hybrid** (`useCinemachine`, on; prototype 2026-12-18; package `com.unity.cinemachine` 3.1.8):
   ThirdPersonCamera still computes the wanted pose (orbit, recenter, drag/crouch offsets, idle framing, bank, climb,
   squeeze rise, shoulder fit) and hands it to a runtime `CM Dog Camera` (CinemachineCamera, no Body/Aim, LookAt =
