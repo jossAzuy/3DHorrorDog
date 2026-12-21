@@ -205,8 +205,8 @@ public class DogCrouch : MonoBehaviour
                        || (_drag != null && _drag.IsDragging)
                        || (_hiding != null && (_hiding.IsHidden || _hiding.IsTransitioning))
                        || (_escape != null && _escape.IsEscaping);
-        if (blocked)
-            _toggled = false;
+        if (blocked || (_dog != null && _dog.ActionsBlocked && !IsCrouching))
+            _toggled = false; // can't START crouching while another mechanic owns the dog (sniffing)
 
         SetCrouching(_toggled);
 
@@ -347,7 +347,7 @@ public class DogCrouch : MonoBehaviour
     /// Rotates 'upper' and 'lower' so 'end' reaches 'target', bending in the plane the leg already bends in
     /// (the knee keeps pointing the way the animation points it).
     /// </summary>
-    private static void SolveTwoBone(Transform upper, Transform lower, Transform end, Vector3 target)
+    internal static void SolveTwoBone(Transform upper, Transform lower, Transform end, Vector3 target) // also DogSmell's sniff posture
     {
         Vector3 a = upper.position, b = lower.position, c = end.position;
         float lab = Vector3.Distance(a, b), lcb = Vector3.Distance(b, c);

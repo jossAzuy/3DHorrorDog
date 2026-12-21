@@ -15,6 +15,7 @@ using UnityEngine.Rendering.Universal;
 /// Put it on the Dog. Everything it needs (particles, material, sound) is made at runtime.
 /// </summary>
 [RequireComponent(typeof(DogController))]
+[DefaultExecutionOrder(55)] // LateUpdate (sniff pose) after the Animator, slope tilt and crouch pose
 public class DogSmell : MonoBehaviour
 {
     // ============================================================
@@ -40,6 +41,74 @@ public class DogSmell : MonoBehaviour
 
     [Tooltip("The dog can't run while sniffing.")]
     public bool noRunWhileSniffing = true;
+
+    [Tooltip("While sniffing, no other mechanic can start (bark, hide, escape, grab, crouch, play dead, listen, sit, " +
+             "sleep, dig and other actions) and the dog can't jump: only walking. What it was already doing can still " +
+             "be ended (e.g. leaving a hiding spot).")]
+    public bool exclusiveWhileSniffing = true;
+
+    // ============================================================
+    // SNIFF POSE
+    // ============================================================
+    [Header("SNIFF POSE")]
+    [Tooltip("The dog lowers its head toward the ground while sniffing (the neck bones are bent after the animation; " +
+             "the pack has no sniff clip).")]
+    public bool sniffPose = true;
+
+    [Tooltip("Height (m) above the ground the jaw is brought down to (the nose tip is a bit lower). The neck pivots " +
+             "at its base by whatever angle reaches it each frame, so it follows slopes and the walk's bob.")]
+    public float noseHeight = 0.1f;
+
+    [Tooltip("Most the neck may pivot down at its base, in degrees.")]
+    [Range(0f, 110f)]
+    public float maxHeadDownAngle = 50f;
+
+    [Tooltip("Gentle extra curve of each upper neck bone, in degrees (a natural arch instead of a stiff stick).")]
+    [Range(0f, 20f)]
+    public float neckCurve = 4f;
+
+    [Tooltip("Extra bend of the head itself, in degrees: positive = nose further down, negative = head tipped back up " +
+             "(snout points forward-down instead of curling toward the chest).")]
+    [Range(-45f, 45f)]
+    public float headTipAngle = -25f;
+
+    [Tooltip("Quick small nods with each sniff sound (degrees). 0 = off.")]
+    [Range(0f, 10f)]
+    public float sniffNod = 3f;
+
+    [Tooltip("Nods per second during a sniff.")]
+    public float sniffNodRate = 7f;
+
+    [Tooltip("Slow side-to-side searching of the head (degrees). 0 = off.")]
+    [Range(0f, 30f)]
+    public float searchSway = 10f;
+
+    [Tooltip("Speed of the searching sway.")]
+    public float searchSwaySpeed = 0.6f;
+
+    [Tooltip("Seconds to lower / raise the head.")]
+    public float poseBlendTime = 0.3f;
+
+    [Tooltip("The whole body takes a tracking posture too: chest dipped forward and down (front legs bend, paws stay " +
+             "planted by leg IK), tail held low and straight back, the body turning a little with the head's search. " +
+             "Off while crouching/crawling (already low).")]
+    public bool bodyPose = true;
+
+    [Tooltip("Body pitch nose-down around the hips, in degrees (lowers the chest).")]
+    [Range(0f, 25f)]
+    public float bodyPitch = 6f;
+
+    [Tooltip("The whole body lowers this much (m): a slightly crouched, careful stance.")]
+    [Range(0f, 0.15f)]
+    public float bodyDrop = 0.02f;
+
+    [Tooltip("How much of the head's side-to-side search the chest follows (0 = none, 1 = as much as the head).")]
+    [Range(0f, 1f)]
+    public float bodyFollowsSway = 0.35f;
+
+    [Tooltip("Tail lowered by this much in total, in degrees (held low and straight back, focused).")]
+    [Range(0f, 60f)]
+    public float tailDownAngle = 22f;
 
     // ============================================================
     // RANGE
@@ -133,6 +202,12 @@ public class DogSmell : MonoBehaviour
     public event System.Action OnSniffStart;
     public event System.Action OnSniffEnd;
 
+    /// <summary>0..1, how far the head is down (sniff pose).</summary>
+    public float PoseAmount { get; private set; }
+
+    /// <summary>Tests: sniff without the key (like holding it).</summary>
+    public bool ScriptedSniff { get; set; }
+
     // ============================================================
     // INTERNAL
     // ============================================================
@@ -142,7 +217,18 @@ public class DogSmell : MonoBehaviour
     private DogEscape _escape;
     private AudioSource _audio;
     private float _nextSniffSound;
+    private float _lastSniffSound = -100f;
     private bool _toggled;
+    private DogDrag _drag;
+    private Transform[] _neckBones = new Transform[0];
+    private Transform _headBone;
+    private Transform _jawBone;
+    private Transform _hipBone;
+    private Transform[] _tailBones = new Transform[0];
+    private DogCrouch _crouch;
+    private struct Leg { public Transform upper, lower, end; public Vector3 endTarget; public Quaternion endRotation; }
+    private Leg[] _legs = new Leg[0];
+    private float _smoothedAngle = -1f;
 
     // One particle system per scent color: the color lives in the material, boosted so it survives
     // the desaturation of smell vision (vertex colors can't go above 1).
@@ -186,6 +272,9 @@ public class DogSmell : MonoBehaviour
         _hiding = GetComponent<DogHiding>();
         _listen = GetComponent<DogListen>();
         _escape = GetComponent<DogEscape>();
+        _drag = GetComponent<DogDrag>();
+        _crouch = GetComponent<DogCrouch>();
+        FindHeadBones();
 
         _audio = gameObject.AddComponent<AudioSource>();
         _audio.playOnAwake = false;
@@ -238,6 +327,13 @@ public class DogSmell : MonoBehaviour
         RecordEnemyScent();
         CheckSources();
 
+        if (_dog != null)
+        {
+            if (IsSniffing)
+                _dog.SetMoveModifier(this, sniffSpeedMultiplier, noRunWhileSniffing, exclusiveWhileSniffing);
+            _dog.BlockActions(this, IsSniffing && exclusiveWhileSniffing);
+        }
+
         if (IsSniffing)
         {
             EmitTrails(dt);
@@ -257,7 +353,7 @@ public class DogSmell : MonoBehaviour
         bool wants;
         if (holdToSniff)
         {
-            wants = Input.GetKey(sniffKey);
+            wants = Input.GetKey(sniffKey) || ScriptedSniff;
         }
         else
         {
@@ -306,9 +402,10 @@ public class DogSmell : MonoBehaviour
         {
             // Stacks with other modifiers (drag, crouch) instead of overwriting them.
             if (value)
-                _dog.SetMoveModifier(this, sniffSpeedMultiplier, noRunWhileSniffing, false);
+                _dog.SetMoveModifier(this, sniffSpeedMultiplier, noRunWhileSniffing, exclusiveWhileSniffing);
             else
                 _dog.ClearMoveModifier(this);
+            _dog.BlockActions(this, value && exclusiveWhileSniffing);
         }
 
         if (value)
@@ -320,6 +417,137 @@ public class DogSmell : MonoBehaviour
         {
             OnSniffEnd?.Invoke();
         }
+    }
+
+    // ============================================================
+    // SNIFF POSE
+    // ============================================================
+    private void FindHeadBones()
+    {
+        var neck = new List<Transform>();
+        for (int i = 0; i < 4; i++)
+        {
+            Transform b = FindBone(transform, "neck_C0_" + i + "_joint");
+            if (b != null) neck.Add(b);
+        }
+        _neckBones = neck.ToArray();
+        _headBone = FindBone(transform, "neck_C0_head_joint");
+        _jawBone = FindBone(transform, "jaw_C0_0_joint");
+        _hipBone = FindBone(transform, "spine_C0_hip_joint");
+        var tail = new List<Transform>();
+        for (int i = 0; i < 8; i++)
+        {
+            Transform b = FindBone(transform, "tail_C0_" + i + "_joint");
+            if (b == null) break;
+            tail.Add(b);
+        }
+        _tailBones = tail.ToArray();
+        var legs = new List<Leg>();
+        foreach (string chain in new[] { "frontLeg_L0", "frontLeg_R0", "backLeg_L0", "backLeg_R0" })
+        {
+            Transform a = FindBone(transform, chain + "_0_joint"), b = FindBone(transform, chain + "_1_joint"),
+                      c = FindBone(transform, chain + "_2_joint");
+            if (a != null && b != null && c != null)
+                legs.Add(new Leg { upper = a, lower = b, end = c });
+        }
+        _legs = legs.ToArray();
+    }
+
+    private static Transform FindBone(Transform root, string name)
+    {
+        if (root.name == name)
+            return root;
+        foreach (Transform child in root)
+        {
+            Transform found = FindBone(child, name);
+            if (found != null)
+                return found;
+        }
+        return null;
+    }
+
+    // After the Animator (and slope tilt / crouch): bend the neck down, tip the head, nod with each sniff.
+    private void LateUpdate()
+    {
+        bool posed = sniffPose && IsSniffing
+                     && !(_drag != null && _drag.IsDragging)              // dragging bends the neck its own way
+                     && !(_hiding != null && (_hiding.IsHidden || _hiding.IsTransitioning))
+                     && !(_escape != null && _escape.IsEscaping)
+                     && !(_dog != null && (_dog.IsDead || _dog.IsPlayingDead));
+        float target = posed ? 1f : 0f;
+        PoseAmount = Mathf.MoveTowards(PoseAmount, target, Time.deltaTime / Mathf.Max(0.01f, poseBlendTime));
+        if (PoseAmount <= 0f || _neckBones.Length == 0)
+        {
+            _smoothedAngle = -1f;
+            return;
+        }
+
+        float w = PoseAmount * PoseAmount * (3f - 2f * PoseAmount); // smooth
+        float t = Time.time;
+
+        // A few quick nods right after each sniff sound (the generated clip is three sniffs in ~0.4 s).
+        float since = t - _lastSniffSound;
+        float nod = 0f;
+        if (sniffNod > 0f && since >= 0f && since < 0.45f)
+            nod = sniffNod * Mathf.Max(0f, Mathf.Sin(since * sniffNodRate * 2f * Mathf.PI)) * (1f - since / 0.45f);
+
+        float sway = searchSway > 0f ? (Mathf.PerlinNoise(t * searchSwaySpeed, 3.7f) * 2f - 1f) * searchSway : 0f;
+
+        Vector3 right = transform.right, up = transform.up;
+
+        // 0) Body: chest dips forward-down around the hips, follows the search a little; paws stay planted (IK).
+        if (bodyPose && _hipBone != null && _legs.Length == 4 && !(_crouch != null && _crouch.IsCrouching))
+        {
+            for (int i = 0; i < _legs.Length; i++)
+            {
+                _legs[i].endTarget = _legs[i].end.position;
+                _legs[i].endRotation = _legs[i].end.rotation;
+            }
+            Quaternion body = Quaternion.AngleAxis(sway * bodyFollowsSway * w, up) * Quaternion.AngleAxis(bodyPitch * w, right);
+            _hipBone.rotation = body * _hipBone.rotation;
+            _hipBone.position += Vector3.down * (bodyDrop * w);
+            foreach (Leg leg in _legs)
+            {
+                DogCrouch.SolveTwoBone(leg.upper, leg.lower, leg.end, leg.endTarget);
+                leg.end.rotation = leg.endRotation;
+            }
+            // The hip pitch tipped the tail up: bring it down past that, low and straight back.
+            if (_tailBones.Length > 0)
+            {
+                Quaternion down = Quaternion.AngleAxis(-(tailDownAngle + bodyPitch) * w / _tailBones.Length, right);
+                foreach (Transform bone in _tailBones)
+                    bone.rotation = down * bone.rotation;
+            }
+        }
+
+        // 1) Gentle arch on the upper neck bones, head tipped down.
+        for (int i = 1; i < _neckBones.Length; i++)
+            _neckBones[i].rotation = Quaternion.AngleAxis(neckCurve * w, right) * _neckBones[i].rotation;
+        if (_headBone != null && headTipAngle != 0f)
+            _headBone.rotation = Quaternion.AngleAxis(headTipAngle * w, right) * _headBone.rotation;
+
+        // 2) Pivot the whole neck at its base by the angle that brings the jaw to noseHeight above the ground.
+        Transform neckBase = _neckBones[0];
+        Transform tip = _jawBone != null ? _jawBone : (_headBone != null ? _headBone : _neckBones[_neckBones.Length - 1]);
+        Vector3 pivot = neckBase.position;
+        Vector3 v = tip.position - pivot;
+        v -= right * Vector3.Dot(v, right);                 // in the dog's side plane
+        Vector3 fwdFlat = Vector3.Cross(right, up);          // forward
+        float f = Vector3.Dot(v, fwdFlat), u = Vector3.Dot(v, up);
+        float groundY = tip.position.y - 1f;
+        if (Physics.Raycast(tip.position + Vector3.up * 0.3f, Vector3.down, out RaycastHit hit, 2f, ~0, QueryTriggerInteraction.Ignore))
+            groundY = hit.point.y;
+        float wantedU = (groundY + noseHeight) - pivot.y;   // jaw height wanted, relative to the pivot
+        // Rotating nose-down by a: u' = u cos a - f sin a = R cos(a + phi)
+        float r = Mathf.Sqrt(f * f + u * u);
+        float phi = Mathf.Atan2(f, u);
+        float angle = r > 0.001f ? Mathf.Acos(Mathf.Clamp(wantedU / r, -1f, 1f)) - phi : 0f;
+        angle = Mathf.Clamp(angle * Mathf.Rad2Deg, 0f, maxHeadDownAngle);
+        _smoothedAngle = _smoothedAngle < 0f ? angle : Mathf.Lerp(_smoothedAngle, angle, 1f - Mathf.Exp(-12f * Time.deltaTime));
+
+        Quaternion bend = Quaternion.AngleAxis((_smoothedAngle + nod) * w, right);
+        Quaternion turn = Quaternion.AngleAxis(sway * w, up);
+        neckBase.rotation = turn * bend * neckBase.rotation;
     }
 
     // ============================================================
@@ -662,6 +890,7 @@ public class DogSmell : MonoBehaviour
             return;
 
         _nextSniffSound = Time.time + sniffInterval;
+        _lastSniffSound = Time.time;
         _audio.pitch = Random.Range(0.92f, 1.08f);
         _audio.PlayOneShot(sniffClip, sniffVolume);
     }

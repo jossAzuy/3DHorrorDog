@@ -186,7 +186,7 @@ public class DogDrag : MonoBehaviour
         else
         {
             Nearby = FindNearby();
-            if (Nearby != null && Input.GetKeyDown(grabKey) && !OtherActionInRange())
+            if (Nearby != null && Input.GetKeyDown(grabKey) && !OtherActionInRange() && !_dog.ActionsBlocked)
                 Grab(Nearby);
         }
 

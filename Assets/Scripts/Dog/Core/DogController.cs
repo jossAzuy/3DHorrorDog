@@ -318,6 +318,28 @@ public class DogController : MonoBehaviour
 
     public void ClearMoveModifier(Object owner) => _moveModifiers.Remove(owner);
 
+    /// <summary>
+    /// Another mechanic owns the dog for now (e.g. sniffing): no other mechanic may START while any owner blocks
+    /// (bark, hide, escape, grab, crouch, play dead, sit, sleep, actions). Walking still works; ending what the dog is
+    /// already doing (leaving a hiding spot...) too. Jumping/running are blocked through the owner's move modifier.
+    /// </summary>
+    public void BlockActions(Object owner, bool block)
+    {
+        if (block) _actionBlockers.Add(owner);
+        else _actionBlockers.Remove(owner);
+    }
+
+    public bool ActionsBlocked
+    {
+        get
+        {
+            _actionBlockers.RemoveWhere(o => o == null);
+            return _actionBlockers.Count > 0;
+        }
+    }
+
+    private readonly System.Collections.Generic.HashSet<Object> _actionBlockers = new System.Collections.Generic.HashSet<Object>();
+
     private struct MoveModifier { public float speed; public bool blockRunning, blockJump, fullStride; }
     private readonly System.Collections.Generic.Dictionary<Object, MoveModifier> _moveModifiers =
         new System.Collections.Generic.Dictionary<Object, MoveModifier>();
@@ -1284,13 +1306,13 @@ public class DogController : MonoBehaviour
     // ============================================================
     private void HandleSitAndSleep(Vector3 wishDir)
     {
-        if (Input.GetKeyDown(sitKey))
+        if (Input.GetKeyDown(sitKey) && !ActionsBlocked)
         {
             SetSitting(!_isSitting);
             SetSleeping(false);
         }
 
-        if (Input.GetKeyDown(sleepKey))
+        if (Input.GetKeyDown(sleepKey) && !ActionsBlocked)
         {
             SetSleeping(!_isSleeping);
             SetSitting(false);
@@ -1320,7 +1342,7 @@ public class DogController : MonoBehaviour
 
     private void HandleActions()
     {
-        if (_actionRoutine != null || !_isGrounded)
+        if (_actionRoutine != null || !_isGrounded || ActionsBlocked)
             return;
 
         foreach (DogAction a in actions)
