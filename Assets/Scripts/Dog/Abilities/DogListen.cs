@@ -261,7 +261,7 @@ public class DogListen : MonoBehaviour
 
     public bool CanListen()
     {
-        if (_dog != null && (_dog.IsDead || _dog.IsPlayingDead))
+        if (_dog != null && (_dog.IsDead || _dog.IsPlayingDead || (_dog.ActionsBlocked && !IsListening)))
             return false;
         if (_escape != null && _escape.IsEscaping)
             return false;

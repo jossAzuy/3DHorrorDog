@@ -151,7 +151,7 @@ public class DogPlayDead : MonoBehaviour
     {
         if (!enabled || _dog == null || !_dog.enabled)
             return false;
-        if (_dog.IsDead || _dog.IsSitting || _dog.IsSleeping || !_dog.IsGrounded)
+        if (_dog.IsDead || _dog.IsSitting || _dog.IsSleeping || !_dog.IsGrounded || _dog.ActionsBlocked)
             return false;
         if (_hiding != null && (_hiding.IsHidden || _hiding.IsTransitioning))
             return false;

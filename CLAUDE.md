@@ -93,6 +93,9 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   `WallSlideAmount` 0..1. Measured on a straight wall: walk 15/30/45/60 deg -> 1.38/1.46/1.33/1.16 m/s (walk 1.6),
   run 30/60 -> 4.08/3.27 m/s, idle 0%, facing parallel, snout never in the wall; 75 deg still stops.
 - `minSpeedWhileTurning` (0.5): the dog keeps walking in an arc while turning, so it never looks frozen.
+- `BlockActions(owner, bool)` / `ActionsBlocked`: a mechanic that owns the dog (sniffing) stops every other mechanic
+  from starting; each ability checks it in its start condition, DogController in sit/sleep/actions. New abilities
+  must check it too.
 - Root motion: Apply Root Motion stays ON; `OnAnimatorMove` (via `DogRootMotionRelay` if the Animator is on a child) reads `animator.deltaPosition` without applying it. **Root Motion Mode**: Code Driven (Walk/Run Speed) or Animation Driven (speed from the clip, smoothed by `rootMotionSmoothing`, falls back to code speed if clips report no root motion).
 - `Movement_f` is driven by the **wanted** speed (not actual velocity - that deadlocked Animation Driven mode). A wall check sets it to idle only for head-on walls **taller than Step Offset**.
 - `showDebugInfo` overlay (top-left).
@@ -380,6 +383,25 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Sniffing and listening (DogListen) exclude each other: one sense at a time.
 - The combat zone Dog's smell vision has `saturation` 0 (user's choice: no color drain there; the neighborhood keeps
   -65); it still dims (`exposure` -0.6) and tints.
+- **Sniff pose** (`sniffPose`, 2026-12-21; no sniff clip in the pack; the user asked for the whole body to "track"):
+  in LateUpdate (DogSmell execution order 55, after slope tilt and crouch). **Body** (`bodyPose`, off while
+  crouching): `spine_C0_hip_joint` pitched nose-down `bodyPitch` 6 deg around itself and lowered `bodyDrop` 0.02 m,
+  turned with `bodyFollowsSway` 0.35 of the head's search; all four legs re-solved to where the animation put the
+  hock/wrist (`DogCrouch.SolveTwoBone`, now internal) so the paws stay planted and the front legs bend; tail down
+  `tailDownAngle` 22 (+ the pitch). **Head**: upper neck bones arch `neckCurve` 4, head tipped back UP
+  `headTipAngle` -25 (positive curls the snout into the chest: tested), then the neck base pivots down by the angle
+  that brings the jaw to `noseHeight` 0.1 m above the ground (solved each frame, capped at `maxHeadDownAngle` 50,
+  which decides on this dog). Nods with each sniff sound (`sniffNod` 3, `sniffNodRate` 7/s), Perlin `searchSway`
+  10 deg, blends in `poseBlendTime` 0.3 s. Measured standing (normal -> sniffing): shoulders 0.38 -> 0.32 m, hips
+  0.42 -> 0.41, jaw 0.53 -> 0.27 (walking 0.25), paws unchanged (0.031). Heavier settings (pitch 9, neck 60) folded
+  the front legs and tucked the head (rejected by screenshots). Not while dragging (DogDrag bends the neck), hidden,
+  escaping, dead or playing dead. `PoseAmount`, `ScriptedSniff` (tests).
+- **Only walking while sniffing** (`exclusiveWhileSniffing`, on): `DogController.BlockActions(owner, bool)` /
+  `ActionsBlocked` (new, generic): while sniffing nothing else can START: bark, hide, escape, grab, crouch, play
+  dead, listen, sit, sleep, dig/other actions; jumping blocked through the sniff move modifier (re-applied every
+  frame now, so it survives Respawn). Ending what the dog already does still works (leaving a hiding spot).
+  Tested: jump 0 m while sniffing / 0.83 m after; CanBark/CanPlayDead/CanListen false while sniffing, true after.
+
 
 ### DogListen.cs + Shaders/ListenSilhouette.shader  (prototype, on the Dog in CombatZone_Greybox)
 - Hearing mode: hold **V** (`holdToListen`; F is Dig). The dog walks at x0.4 (no run/jump), the world dims and

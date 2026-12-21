@@ -162,7 +162,7 @@ public class DogEscape : MonoBehaviour
         if (dog == null)
             return true;
 
-        return dog.enabled && !dog.IsDead && !dog.IsPlayingDead && dog.IsGrounded;
+        return dog.enabled && !dog.IsDead && !dog.IsPlayingDead && !dog.ActionsBlocked && dog.IsGrounded;
     }
 
     private EscapePassage FindNearestPassage(out bool fromEndA)
