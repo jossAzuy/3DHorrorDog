@@ -25,6 +25,24 @@ public class ThirdPersonCamera : MonoBehaviour
     [Tooltip("Sideways offset. 0 = centered, positive = over the right shoulder.")]
     public float shoulderOffset = 0f;
 
+    [Tooltip("Walls beside the dog shrink the shoulder offset (and the rise offsets) so the camera can't start inside " +
+             "them. Only the part that would really reach into the wall is removed at once; the rest (keeping " +
+             "offsetWallMargin away) shrinks at this speed (offset fraction per second). Instant shrinking made the " +
+             "view jerk sideways when the dog ran into a narrow opening.")]
+    public float offsetShrinkSpeed = 3f;
+
+    [Tooltip("Room (m) the offset point keeps from walls beside the dog, so the camera's cast doesn't scrape them.")]
+    public float offsetWallMargin = 0.25f;
+
+    [Tooltip("Seconds ahead along the dog's movement the camera checks for walls beside it, so the shoulder offset " +
+             "starts shrinking before the dog reaches a narrow opening instead of when it gets there. 0 = off.")]
+    public float offsetLookAhead = 0.3f;
+
+    [Tooltip("The shoulder offset grows back only while that doesn't bring something between the dog and the camera. " +
+             "Off: past a narrow gap it grew back while the camera was still in the gap, so the camera's view hit the " +
+             "gap's side and the climb tilted the camera down suddenly.")]
+    public bool holdOffsetWhileBlocked = true;
+
     // ============================================================
     // ORBIT
     // ============================================================
@@ -135,6 +153,11 @@ public class ThirdPersonCamera : MonoBehaviour
              "up just enough to look over it instead of diving in close to the dog. Tall walls still pull it in.")]
     public bool climbOverObstacles = true;
 
+    [Tooltip("Climb over low obstacles: only climb when what blocks the camera is lower than the camera could rise " +
+             "to. Off = it also tilts up against tall walls (e.g. when turning into a hallway it tilted to ~60 deg and " +
+             "stayed there), where pulling the camera in is better.")]
+    public bool climbOnlyOverLowObstacles = true;
+
     [Tooltip("Climb over low obstacles: highest pitch (degrees) it may tilt up to.")]
     public float climbMaxPitch = 65f;
 
@@ -151,6 +174,17 @@ public class ThirdPersonCamera : MonoBehaviour
 
     [Tooltip("Climb over low obstacles: seconds it keeps the climbed angle after the obstacle clears, then settles slowly.")]
     public float climbReleaseDelay = 0.5f;
+
+    [Tooltip("Ignore brief blocks: while the dog moves, something that gets between the camera and the dog only for " +
+             "a moment (running through a short gap, past a pillar) doesn't make the camera climb or pull in: it keeps " +
+             "its angle and lets it pass. Only blocks lasting longer than briefBlockTime count. A still dog reacts as before.")]
+    public bool ignoreBriefBlocks = true;
+
+    [Tooltip("Ignore brief blocks: seconds a block has to last, while the dog moves, before the camera reacts.")]
+    public float briefBlockTime = 0.6f;
+
+    [Tooltip("Ignore brief blocks: the dog counts as moving above this speed (m/s).")]
+    public float briefBlockMinSpeed = 0.8f;
 
     [Tooltip("Camera near clip plane (m), set on start. The default 0.3 is wider than the collision sphere, so close " +
              "to a wall the screen corners cut into it and show the inside of the geometry. 0 = leave the camera's own.")]
@@ -319,8 +353,12 @@ public class ThirdPersonCamera : MonoBehaviour
     private float _squeezedTime;     // seconds the camera has been squeezed (for squeezeDelay)
     private float _climb;            // degrees of pitch added to look over a low obstacle (smoothed)
     private float _climbHold;        // seconds the climb target has been lower than the current climb
+    private float _baseBlockedTime;  // seconds the normal angle has been blocked (ignoreBriefBlocks)
     private float _lastBlockedTime = -10f;
     private float _offsetScale = 1f; // 0..1 of the shoulder/rise offset that fits (walls beside the dog shrink it)
+    private Vector3 _pivotVelocity2D; // smoothed horizontal speed of the pivot (for the offset look-ahead)
+    private Vector3 _lastPivot;
+    private bool _hasLastPivot;
     private readonly System.Collections.Generic.List<Renderer> _fadeRenderers = new System.Collections.Generic.List<Renderer>();
     private readonly System.Collections.Generic.List<Material[]> _fadeOriginals = new System.Collections.Generic.List<Material[]>();
     private readonly System.Collections.Generic.Dictionary<Material, Material> _ditherCopies =
@@ -336,6 +374,7 @@ public class ThirdPersonCamera : MonoBehaviour
     private float _pivotVelocityY;
 
     private readonly RaycastHit[] _hits = new RaycastHit[16];
+    private readonly Collider[] _overlaps = new Collider[16];
 
     // Recent look input, for averaging (newest at _lookHead).
     private const int LookBufferSize = 64;
@@ -406,6 +445,16 @@ public class ThirdPersonCamera : MonoBehaviour
             : desiredPivot.y;
 
         _pivot = new Vector3(flatPivot.x, pivotY, flatPivot.z);
+        if (_hasLastPivot && dt > 0f)
+        {
+            Vector3 v = (_pivot - _lastPivot) / dt;
+            v.y = 0f;
+            if (v.sqrMagnitude > 100f)
+                v = Vector3.zero; // a teleport, not movement
+            _pivotVelocity2D = Vector3.Lerp(_pivotVelocity2D, v, SharpnessToT(10f, dt));
+        }
+        _lastPivot = _pivot;
+        _hasLastPivot = true;
 
         // --- Build camera position ---
         float pitch = _currentPitch
@@ -424,7 +473,8 @@ public class ThirdPersonCamera : MonoBehaviour
         {
             float need = Mathf.Min(wanted, climbMinDistance);
             float baseScore = ClimbScore(pitch, 0f, wanted, need, out bool baseGood);
-            if (!baseGood)
+            _baseBlockedTime = baseGood ? 0f : _baseBlockedTime + dt;
+            if (!baseGood && !IgnoringBriefBlock && !(climbOnlyOverLowObstacles && BlockersAreTall(pitch, wanted, need)))
             {
                 float best = baseScore;
                 for (float add = 8f; pitch + add <= climbMaxPitch + 0.01f; add += 8f)
@@ -481,14 +531,34 @@ public class ThirdPersonCamera : MonoBehaviour
         // start would be inside or touching the wall, the cast would miss it and the camera would end up in it:
         // shrink the offset to what fits (instantly), let it grow back slowly.
         Vector3 offset = Vector3.up * (squeezeHeight * eased + climbLift) + orbit * Vector3.right * shoulderOffset;
-        float fits = 1f;
+        float hardFits = 1f, softFits = 1f;
         if (enableCollision && offset.sqrMagnitude > 0.0001f)
         {
             float len = offset.magnitude;
-            // Keep a margin, so the cast backward doesn't start scraping the wall it just avoided.
-            fits = Mathf.Clamp01((GetClearance(_pivot, offset / len, len + 0.25f) - 0.25f) / len);
+            Vector3 dir = offset / len;
+            float margin = Mathf.Max(0f, offsetWallMargin);
+            float clear = GetClearance(_pivot, dir, len + margin);
+            hardFits = Mathf.Clamp01(clear / len);                      // never start the camera inside a wall
+            softFits = Mathf.Clamp01((clear - margin) / len);           // keep a margin, so the cast doesn't scrape it
+            // Look ahead along the dog's movement: start shrinking before a narrow opening, not in it.
+            Vector3 ahead = _pivotVelocity2D * offsetLookAhead;
+            float aheadLen = ahead.magnitude;
+            if (offsetLookAhead > 0f && aheadLen > 0.05f)
+            {
+                Vector3 aheadDir = ahead / aheadLen;
+                Vector3 aheadPivot = _pivot + aheadDir * GetClearance(_pivot, aheadDir, aheadLen);
+                softFits = Mathf.Min(softFits, Mathf.Clamp01((GetClearance(aheadPivot, dir, len + margin) - margin) / len));
+            }
         }
-        _offsetScale = fits < _offsetScale ? fits : Mathf.MoveTowards(_offsetScale, fits, 2f * dt);
+        float nextScale = Mathf.MoveTowards(_offsetScale, softFits, (softFits < _offsetScale ? offsetShrinkSpeed : 2f) * dt);
+        // Growing back: only while it doesn't push the camera's view into something. Past a narrow gap the pivot is
+        // clear again but the camera is still in the gap: growing then aimed the cast at the gap's side and set off
+        // the climb (a sudden tilt down).
+        if (holdOffsetWhileBlocked && enableCollision && nextScale > _offsetScale &&
+            GetClearance(_pivot + offset * nextScale, orbit * Vector3.back, wanted) <
+            GetClearance(_pivot + offset * _offsetScale, orbit * Vector3.back, wanted) - 0.02f)
+            nextScale = _offsetScale;
+        _offsetScale = Mathf.Min(nextScale, hardFits);
         Vector3 origin = _pivot + offset * _offsetScale;
         Vector3 back = orbit * Vector3.back;
 
@@ -628,6 +698,8 @@ public class ThirdPersonCamera : MonoBehaviour
         _zoomDistance = _actualDistance = distance;
 
         _pivot = target.position + PivotOffset;
+        _hasLastPivot = false;
+        _pivotVelocity2D = Vector3.zero;
         _pivotVelocity = Vector3.zero;
         _pivotVelocityY = 0f;
 
@@ -853,6 +925,78 @@ public class ThirdPersonCamera : MonoBehaviour
         return Mathf.Min(free, need) + (visible ? 1f : 0f);
     }
 
+    /// <summary>True if everything blocking the camera at this pitch (the cast back from the orbit point, and the
+    /// line of sight to the dog's chest) is too tall to climb over: it still fills the spot above where it was hit
+    /// at the highest the camera could rise to.</summary>
+    // Moving dog, block not lasting yet, not already climbing: leave the angle alone.
+    private bool IgnoringBriefBlock => ignoreBriefBlocks && _targetSpeed > briefBlockMinSpeed &&
+                                       _baseBlockedTime < briefBlockTime && _climb < 1f;
+
+    private bool BlockersAreTall(float pitch, float maxDist, float need)
+    {
+        float topY = _pivot.y + ClimbLift(climbMaxPitch) + need * Mathf.Sin(climbMaxPitch * Mathf.Deg2Rad);
+        bool any = false;
+
+        Quaternion orbit = Quaternion.Euler(pitch, _currentYaw, 0f);
+        Vector3 origin = _pivot + orbit * Vector3.right * (shoulderOffset * _offsetScale);
+        Vector3 back = orbit * Vector3.back;
+        if (FirstBlocker(Physics.SphereCastNonAlloc(origin, collisionRadius, back, _hits, maxDist, collisionMask,
+                QueryTriggerInteraction.Ignore), out RaycastHit castHit))
+        {
+            // A cast that starts touching a wall reports no point: probe above the start instead.
+            Vector3 point = castHit.distance > 0f ? castHit.point - castHit.normal * 0.06f : origin;
+            if (!ReachesHeight(castHit.collider, point, topY))
+                return false;
+            any = true;
+        }
+
+        Vector3 camPos = origin + back * FreeAtPitch(pitch, 0f, maxDist);
+        Vector3 to = target.position + Vector3.up * 0.45f - camPos;
+        if (FirstBlocker(Physics.RaycastNonAlloc(camPos, to.normalized, _hits, to.magnitude, collisionMask,
+                QueryTriggerInteraction.Ignore), out RaycastHit sightHit))
+        {
+            Vector3 point = sightHit.distance > 0f ? sightHit.point - sightHit.normal * 0.06f : camPos;
+            if (!ReachesHeight(sightHit.collider, point, topY))
+                return false;
+            any = true;
+        }
+        return any;
+    }
+
+    /// <summary>The nearest hit in _hits that isn't the dog or what it drags.</summary>
+    private bool FirstBlocker(int count, out RaycastHit first)
+    {
+        first = default;
+        bool found = false;
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = _hits[i];
+            if (hit.transform == target || hit.transform.IsChildOf(target))
+                continue;
+            if (IgnoreCollisionsWith != null && hit.transform.IsChildOf(IgnoreCollisionsWith))
+                continue;
+            if (!found || hit.distance < first.distance)
+            {
+                first = hit;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    /// <summary>True if the collider is still there above this point (just inside it) at height y.</summary>
+    private bool ReachesHeight(Collider collider, Vector3 point, float y)
+    {
+        if (point.y >= y)
+            return true;
+        point.y = y;
+        int count = Physics.OverlapSphereNonAlloc(point, collisionRadius, _overlaps, collisionMask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+            if (_overlaps[i] == collider)
+                return true;
+        return false;
+    }
+
     /// <summary>True if nothing (but the dog itself and what it drags) is between this point and the dog's chest.</summary>
     private bool CanSeeTarget(Vector3 from)
     {
@@ -1026,7 +1170,8 @@ public class ThirdPersonCamera : MonoBehaviour
         avoid.Enabled = enableCollision;
         avoid.CameraRadius = collisionRadius;
         avoid.Strategy = cmStrategy;
-        avoid.MinimumOcclusionTime = cmMinimumOcclusionTime;
+        avoid.MinimumOcclusionTime = ignoreBriefBlocks && _targetSpeed > briefBlockMinSpeed
+            ? Mathf.Max(cmMinimumOcclusionTime, briefBlockTime) : cmMinimumOcclusionTime;
         avoid.SmoothingTime = cmSmoothingTime;
         avoid.Damping = cmDamping;
         avoid.DampingWhenOccluded = cmDampingWhenOccluded;
