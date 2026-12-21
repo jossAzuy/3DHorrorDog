@@ -53,7 +53,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 ## Scripts layout (`Assets/Scripts/`)
 - `Dog/Core`: DogController, DogRootMotionRelay, DogSlopeAlignment, DogTailWag (movement, animation, body).
 - `Dog/Abilities`: DogBark, DogSmell, DogListen, DogHiding, DogEscape, DogDrag, DogCrouch, DogPlayDead (one script per mechanic).
-- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator, EnemySleepVisual. `UI`: ThreatFeedback.
+- `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator, EnemySleepVisual. `UI`: ThreatFeedback, RescueHud.
   `Audio`: Footsteps, GameAudio (mixer routing/volumes).
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
 - `Level` (mission flow): MissionDirector, Checkpoint, SafeZone, OneWayGate, DogDeath. `Hazards`: ShellingZone,
@@ -348,6 +348,23 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   The level has no hiding spots, so the search uses the Stalker's **sweep points** (`sweepPoints` 3 reachable NavMesh
   points `sweepDistance` 3-7 m around the search center) instead of looking around once (~1.6 s) and leaving. This
   also lengthens searches after a lost chase there.
+
+### RescueHud.cs  (Scripts/UI; demo objective HUD, 2026-12-21)
+- `style` **Compact** (default; the user asked for something less intrusive than the reference panel): a slim
+  translucent pill top-left, "RESCUED" + one small icon per survivor (person glyph, green = rescued) + "1/3"
+  (`compactOpacity` 0.45). **Full**: the panel from the user's reference (English): "SOLDIERS RESCUED", icons with
+  "Rescued" / "Pending", divider, "Progress x/y". **Idle fade** (`fadeWhenIdle`): `idleDelay` 6 s after the start
+  or the last rescue it fades to `idleAlpha` 0.45; a rescue lights it up fully again. Drawn with OnGUI (textures
+  made at runtime, glyph with mipmaps; rounded via GUI.DrawTexture's border radius), sizes in px at 1080p scaled by
+  screen height; `corner`, `margin`, `scale`, `panelWidth`, opacities, texts and colors are fields.
+- Survivors = the MissionDirector's Extract steps in order (else every ExtractionPoint, sorted by name). On
+  `ExtractionPoint.OnAnyExtracted`: the icon pops (`popTime` 0.8 s), the panel glows green briefly and a chime
+  plays (`rescueClip`, empty = generated soft G5 -> D6 bell, 1.3 s; routed to GameAudio UI). Hides
+  `hideAfterMissionEnd` 1.5 s after the mission ends (end card). Hooks: `RescuedCount`, `TotalCount`,
+  `OnRescueCounted`, `PlayConfirm()`.
+- **Auto-install** (`autoInstall`): adds itself at runtime (on the MissionDirector) to any scene with
+  ExtractionPoints and no RescueHud, so no scene was edited; add it by hand to change settings.
+  Tested 2026-12-21 in CombatZone_Extended (forced extraction of survivor 1): 0/3 -> 1/3, chime on UI, 0 errors.
 
 ### DogSmell.cs + ScentTrail.cs  (prototype, in Neighborhood_Greybox and CombatZone_Greybox)
 - Hold **right mouse** to sniff: smell vision (runtime URP Volume: desaturate, darken, vignette), slower walk, no run.
