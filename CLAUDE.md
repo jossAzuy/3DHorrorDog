@@ -84,6 +84,17 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
   (45 deg) away from the dog's facing, the dog turns toward the camera instead (at `turnAwaySpeed` 0.15 of walk
   speed until within 20 deg), so the player can back away from a sleeping enemy or a wall. Elsewhere the recenter
   rule above still applies. Tested: blocked 0.9 m in front of the sentry and 0.7 m from a wall, clear at 1.6 / 1.4 m.
+- **Ledge support** (`keepBodyOnLedges`, on; 2026-12-18): the capsule (radius 0.21 m) sits under the middle of a ~1 m
+  dog, so it stood on edges with half the body in the air. After each Move, rays under the front paws, middle and rear
+  paws (`pawReach` 0.27 / 0.23 m) look for ground within `ledgeDropTolerance` 0.25 m below the feet (above step
+  height: stairs, curbs, ramps don't count). Still dog with one end over a drop: steps back at `ledgeStepBackSpeed`
+  0.9 m/s. Nothing under the middle, or both ends over a drop: slips off at `ledgeSlipSpeed` 1.8 m/s, counted as
+  airborne (`_slippingOffEdge`, so gravity acts), same direction until it has dropped 0.15 m (else it flip-flopped
+  with the step back), 1 s safety. The push is a velocity added to the main Move (a separate tiny Move couldn't get
+  the capsule off a rim). Moving dogs aren't stopped at edges (they walk off). Hooks: `FrontSupported`,
+  `MiddleSupported`, `RearSupported`. Tested on runtime boxes: front / rear over the edge -> back on (front paws at
+  the edge); middle past the edge, crosswise on a 0.3 m wall -> falls off; along the 0.3 m wall, box middle, 20 deg
+  ramp, 0.12 m curb, open-street walk/run -> untouched.
 - **Slide along walls** (`slideAlongWalls`, on; 2026-12-18): walking into a wall at an angle, the snout probe pushed
   the dog back and counted as a wall ahead (idle animation): it looked stuck (30 deg: 0.24 m/s, idle 92%; 45+ deg
   ~0). Now a capsule cast along the wanted direction (`wallSlideDistance` 0.5 m, from step height up, ignores ground,
