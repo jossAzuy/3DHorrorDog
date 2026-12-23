@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 83cc8d9f9a782fb458b6f30c6071ec95, type: 3}
+  m_Name: RuinedWallKit_WW1
+  m_EditorClassIdentifier: Assembly-CSharp::RuinedWallKit
+  pieces:
+  - prefab: {fileID: 8644745715145324937, guid: 7b942d6924ae6a942a37b199bc7bd106, type: 3}
+    weight: 1
+    width: 5.0155115
+    xMin: -2.4588957
+    wallCenterZ: 0.09090011
+    height: 2.9176555
+  - prefab: {fileID: 8404368417024443053, guid: a59bdf157e231f4478f44250bc2af796, type: 3}
+    weight: 1
+    width: 4.065568
+    xMin: -2.0836952
+    wallCenterZ: 0.090901144
+    height: 1.8322957
+  - prefab: {fileID: 903439248195174871, guid: d8c560cf9dcfd2944adadaac06c63882, type: 3}
+    weight: 0.6
+    width: 2.7304444
+    xMin: -1.3488576
+    wallCenterZ: 0.16634747
+    height: 1.5649319
+  - prefab: {fileID: 7665860338983375267, guid: e17cea19ed9617f48aefc7757a7e4f27, type: 3}
+    weight: 0.25
+    width: 1.5643427
+    xMin: -0.83010125
+    wallCenterZ: 0.09089947
+    height: 0.7657114
+  - prefab: {fileID: 7551515951408620809, guid: 6056adf7ca439ff4097e00b89e1043d5, type: 3}
+    weight: 0
+    width: 5.097352
+    xMin: -2.6468363
+    wallCenterZ: 0.09090892
+    height: 3.756502
+  rubble:
+  - {fileID: 2298332845234307897, guid: 33339fc52438dd44187d93df68fdb3e5, type: 3}
+  - {fileID: 4859251690614873317, guid: c7032bcfebf320e41a1c6b650e3a2dee, type: 3}
+  - {fileID: 3515022008747372036, guid: bdb892a5322a9a24f9eec93a8069fbef, type: 3}
+  - {fileID: 3964885567306335754, guid: d8e3f6535f360e847a76ff11265b0297, type: 3}
+  - {fileID: 5642286054638203579, guid: 82a1e3866957ba145b12d5cd92121081, type: 3}
+  - {fileID: 5660445691476835583, guid: 5c1547cadffc0634d9565df7124b8be6, type: 3}
+  overlap: 0.35

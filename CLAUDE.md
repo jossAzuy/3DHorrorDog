@@ -56,7 +56,7 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - `Camera`: ThirdPersonCamera. `Enemies`: Stalker, StalkerProfile, EnemySoldierAnimator, EnemySleepVisual. `UI`: ThreatFeedback, RescueHud.
   `Audio`: Footsteps, GameAudio (mixer routing/volumes).
 - `Interactables` (placed in the level): HidingSpot, EscapePassage, Draggable, ScentTrail, ExtractionPoint.
-- `Level` (mission flow): MissionDirector, Checkpoint, SafeZone, OneWayGate, DogDeath. `Hazards`: ShellingZone,
+- `Level` (mission flow): MissionDirector, Checkpoint, SafeZone, OneWayGate, DogDeath; RuinedWall + RuinedWallKit (ruins tool). `Hazards`: ShellingZone,
   MachineGunNest, HazardFx (generated sounds, effect material).
 - `Editor`: greybox builders and setup menus (must stay in a folder named `Editor`).
 - New scripts go in the matching folder. Move scripts **inside Unity** (or with their `.meta`), never alone: the `.meta`
@@ -647,6 +647,48 @@ Dog model and animations: **Synty POLYGON Dog Pack** (Animator params: `Movement
 - Tested 2026-12-17 (scripted, 0 Console errors): all 6 steps complete; guard and sentry stay asleep through the
   drags/walks; patrol loops and paths between areas complete; MG kills in the gap (~3 s), not behind cover (14 s).
   One unexplained dog death near the sentry in 1 of 5 walks (not reproduced, no kill event logged).
+
+### Ruined walls (Level/RuinedWall.cs, RuinedWallKit.cs, Editor/RuinedWallEditor.cs, RuinsPackSetup.cs)  (2026-12-21)
+- **The pack is not in the repo** (paid asset, public repo; user decision 2026-12-23): after cloning, import it from the
+  Asset Store into the same folder, then run **Tools > Ruins** > Convert Pack Materials To URP, Make Pack Models
+  Readable and Remove LODs From Pack Prefabs. The kit asset finds its prefabs by GUID.
+- Art pack **Stylized World War 1 - Western front** (`Assets/Stylized World War 1 - Western front/`, imported by the
+  user): real-scale broken house walls (doors ~2.2 m), props, trenches, vehicles. Its materials were Built-in
+  (pink): **Tools > Ruins > Convert Pack Materials To URP** switched the Amplify "Dirt" ones (walls) to
+  `Assets/Shaders/RuinsDirt.shader` (DogHorror/RuinsDirt: same property names, color atlas x world triplanar dirt,
+  depth/normals passes for the charcoal effect) and the Standard/particle ones through URP's upgraders.
+- Wall pieces (`Bld_House_Destroyed_*`): one slab along local X, outside face +Z, ~0.3 m thick, pivot on the ground,
+  foundation 1.82 m below it. Straight: 04 (5 m, 1.3-2.9 m tall), 05 (doorway), 06 (4 m, 0.7-1.8, window notch),
+  Shard_01/02 (2.7/1.6 m). With a corner at +X: 07, 08, 09 (two storeys). T (cross wall): 02, 03. U (gable): 01.
+- **RuinedWall** component: `length`, `height`, `heightVariation`, `seed`, `openings` (center/width along the wall),
+  fills each solid run along its +Z with the kit's straight segments, overlap 0.35 m, alternate +/-0.025 m (no
+  z-fighting), ~half flipped. **No stretching** (user feedback: the texture stretched with length/height): segments
+  are only scaled evenly (`minPieceScale` 0.75 .. `maxPieceScale` 1.5, natural 0.92-1.08); a lower top is made by
+  setting the segment into the ground (foundation 1.82 m, keeps >= 0.5 m above ground), a taller one by scaling up
+  (reachable max = tallest segment x maxPieceScale, ~4.4 m: the Inspector warns above it); segments are picked by
+  how well their height fits; the last one of a run is sized to end exactly (never a sliver, never into an
+  opening). Rubble at the foot (no colliders, `rubbleHeight` 0.22: the dog's step
+  offset is 0.25). Collision: a mesh collider per segment (LOD0) + an invisible **solid core** box up to
+  `solidCoreHeight` 1.1 m along each run, so dips in the broken top never let the dog (jump ~0.83 m) through.
+  Regenerates when edited (inspector: Regenerate / New Seed / Clear; undo-aware). Segments are plain copies.
+- **RuinedWallKit** `Assets/Ruins/RuinedWallKit_WW1.asset` (**Tools > Ruins > Create Wall Kit** re-measures): 04, 06
+  (weight 1), Shard_01 0.6, Shard_02 0.25, 05 weight 0 (its doorway would look open while the core blocks it);
+  6 rubble prefabs. Also turns on Read/Write for the kit's models: enemies build their NavMesh at runtime from
+  colliders, which can't read non-readable meshes in a build. **Tools > Ruins > Make Pack Models Readable** does it
+  for all 327 pack models (done 2026-12-21; needed for any pack prefab with colliders placed by hand).
+- **No LODs** (user request 2026-12-21: hard to prototype with): **Tools > Ruins > Remove LODs From Pack Prefabs**
+  stripped the LOD groups from all 341 pack prefabs (333 edited, 3 presets updated through their nested prefabs;
+  1290 lower-LOD renderers removed): only LOD0 (+ its colliders) stays, objects keep their `_LOD0` names.
+  RuinedWall's `removeLods` (on) does the same to generated segments/rubble (`RuinedWall.StripLods`).
+- **Tools > Ruins > Convert Selected Greybox Walls**: each greybox `Wall` group (rows of `Piece` boxes) under the
+  selection becomes `Wall_Ruined` on the same line with the same gaps and height range (core capped at the lowest
+  greybox piece); the greybox group is only switched off. **Restore Selected Greybox Walls** reverses it.
+  **New Ruined Wall** places one at the Scene view's focus.
+- Tried on `Ruin_Soldier` (CombatZone_Extended, area 1): 5 walls, openings kept exactly (west door 2.6, inner door
+  2.6, south breach 1.8). Tested: NavMesh paths street -> guard, survivor 1 -> extraction pad (48 m), front ->
+  back room complete; the dog walks through both doors both ways; 0/27 jumps at the north/east/south walls get
+  over (re-tested after the no-stretch change).
+- Next ideas: corner pieces (07-09) at wall corners, door openings with the pack's door frames, boarded doors.
 
 ### On hold
 - Dog vision (DogVision / MotionTarget: motion glow, focus): parked as draft PR #10 (branch `feature/dog-vision`, notes in its `Docs/VisionMechanic.md`). It conflicts with main (DogController changed a lot since: drag hooks, jump sync): rebase it onto main and resolve the DogController conflicts before reviving it.
